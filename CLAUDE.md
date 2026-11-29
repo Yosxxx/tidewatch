@@ -47,7 +47,7 @@ app/
   api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
                           candles, fills, push/subscribe (POST/DELETE), push/test, me/muted (PUT), cron/check (GET, CRON_SECRET), auth/login, auth/signup, auth/logout
 components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
-                          useUsername + visitor pop-up prefs
+                          useUsername + visitor pop-up prefs; price-track.tsx = entry/mark/liquidation bar
 lib/
   hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
   events.ts               fills/orders → WhaleEvent; notification rules; human-readable text (describe)
@@ -60,10 +60,12 @@ lib/
                           state in the store doc `poller`
   auth.ts                 server-only: credentials check, JWT session (jose), getSession/isOwner/requireOwner
   password.ts             scrypt hash/verify (no Next imports, shared with scripts/user.ts)
+  rules.ts                account input rules (username/password ≥3 chars), shared by forms, API and CLI
   metrics.ts, format.ts, types.ts, http.ts
 public/sw.js              service worker: shows pushes, focuses/opens the app on click
 scripts/watcher.ts        WebSocket watcher → push notifications (run on an always-on host)
 scripts/user.ts           user management + db:import (tsx; no top-level await — package is CJS)
+scripts/poll.ts           runs runPoll once by hand (`npm run poll`)
 data/                     runtime JSON (git-ignored); seeded with three example whales on first read
 ```
 
@@ -113,12 +115,17 @@ data/                     runtime JSON (git-ignored); seeded with three example 
 - Rate limit ≈ 1200 weight/min per IP; `userFills` costs extra weight per item. Everything goes through `info()` in
   lib/hyperliquid.ts, which caches, de-duplicates in-flight requests and **serves the last good value on errors**
   (429s happen). Don't bypass it; don't shorten TTLs casually (positions 10s, fills 60s, orders 30s, candles 20–60s).
-- `userFillsByTime` returns the **oldest** 2000 in range — wrong for busy wallets. Use `userFills`.
+- `userFillsByTime` returns the **oldest** 2000 in range — wrong for busy wallets' history. Use `userFills` for the
+  feed. The poller is the exception: it asks only for fills since its cursor (a minute or two), and if it gets a full
+  page of 2000 it processes them and continues from the newest next run.
+- The poller calls Hyperliquid directly (`post()` in lib/poller.ts, `cache: "no-store"`), not through `info()`: the
+  cache would hide new fills for up to a minute. Budget: ~40–60 weight per whale per run.
 - Builder-dex data needs `dex` in the request (`clearinghouseState`, `frontendOpenOrders`). Coins look like `xyz:META`.
 - Full builder-dex scans are cached per wallet for 10 min (`DEX_SCAN_MS` in lib/data.ts).
 - WebSocket user subscriptions are limited to **10 unique users per IP** → `MAX_WALLETS = 10`.
 - Market makers (e.g. Whale 03) re-post limit ladders every minute: limit/trigger alerts have a 30-min cooldown per
-  wallet+coin+side (`ORDER_COOLDOWN_MS`), applied in both the toaster and the watcher.
+  wallet+coin+side (`ORDER_COOLDOWN_MS`), applied in the toaster and in `deliverEvents` (watcher and poller; the
+  poller keeps its cooldowns in the `poller` doc).
 - Coin logos: `https://app.hyperliquid.xyz/coins/<coin>.svg` (works for `xyz:` coins). Unknown coins return HTML,
   so `CoinIcon` falls back to a neutral glyph — never show a letter/ticker as a logo.
 
@@ -163,16 +170,57 @@ Tokens live in `app/globals.css` `@theme` and mirror the Figma "Tidewatch v2" va
 ## Environment
 
 `.env.local` (git-ignored): `DATABASE_URL` (optional, Neon Postgres), `JWT_SECRET` (≥32 chars),
-`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`npm run vapid >> .env.local`). Password hashes
+`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`npm run vapid >> .env.local`; the subject must be
+a real URL or mailto — Apple can reject placeholders like `you@example.com`), `CRON_SECRET` (≥16 chars, guards
+`/api/cron/check`). Password hashes
 use `:` separators (`scrypt:N:r:p:salt:hash`), never `$` (Next expands `$NAME` in .env values). The watcher and
 scripts/user.ts read the same file. `DATA_DIR` overrides the `data/` location. Push needs HTTPS in production (localhost is fine);
 iOS needs the PWA installed to the Home Screen (iOS 16.4+).
 
-## Deploying
+## Production setup (as deployed)
 
-Vercel: set `DATABASE_URL` (Neon), `JWT_SECRET` and VAPID keys; the serverless filesystem is read-only, so file
-storage won't work there. The watcher keeps WebSockets open, so it must run on an always-on host (VPS/Railway/Fly)
-with the same `DATABASE_URL`. Single-server setups can skip the database and share `data/`.
+- **Website:** Vercel project `tidewatch` (linked locally via `.vercel/`, git-ignored), production URL
+  `https://tidewatch-three.vercel.app`. Every merge to `main` deploys production; PR branches get preview URLs that
+  are behind Vercel Authentication (use `vercel curl`, see below).
+- **Database:** Neon via the Vercel Storage integration, created with custom prefix `DATABASE` → the app reads
+  `DATABASE_URL` (pooled). The integration also adds ~17 other `DATABASE_*` vars; ignore them. Same DB locally:
+  `DATABASE_URL` is in `.env.local`, so `npm run user`, `npm run poll` and local dev all hit production data.
+- **Vercel env vars (Production + Preview):** `DATABASE_URL`, `JWT_SECRET`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (= the production URL), `CRON_SECRET`. `JWT_SECRET` is intentionally not in the
+  Development env so `vercel env pull` can't overwrite the local one. Env changes need a redeploy.
+- **Push sender:** a cron-job.org job (owned by the user) calls `GET https://tidewatch-three.vercel.app/api/cron/check`
+  every minute with `Authorization: Bearer <CRON_SECRET>`; its "Requires HTTP authentication" toggle must stay **off**
+  (it replaces the header → 401). 200 = ok, 401 = secret mismatch, 503 = env missing, 404 = route not deployed.
+- **The WebSocket watcher is not deployed.** Don't run it while the cron job is active (double alerts). If moving to it:
+  Railway/EC2/Oracle VM with the same `DATABASE_URL` + VAPID vars, start command `npm run watcher`, then disable the job.
+- Vercel can't host the watcher (functions die after the request) and its Hobby cron is daily only, hence cron-job.org.
+- Push subscriptions are tied to the site's origin: changing the domain means users re-add the Home Screen app and
+  turn push on again.
+
+## Working in this repo
+
+- **Credit Claude:** every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, and every PR
+  description ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)` (`.github/pull_request_template.md`
+  pre-fills it). The README has a Contributors section; keep it current.
+- **Git flow:** work on a feature branch, open a PR into `main`, the user merges. `gh` is installed
+  (`C:\Program Files\GitHub CLI\gh.exe`) but may not be logged in — then give the compare URL
+  `https://github.com/Yosxxx/tidewatch/compare/main...<branch>?expand=1`.
+- **GitGuardian** scans every commit in a PR and flags "Generic Password" on code that puts a string literal next to a
+  name containing "password" (a normalize call with a literal form name, a typeof check against a type name,
+  example shell commands that echo a password in comments). Name such values `secret`/`value`, or move the literal into a constant. Rewording
+  doesn't clear old commits: squash the branch (`git reset --soft main` + one commit) and `--force-with-lease`.
+- **Vercel CLI:** `npx vercel@latest …` (already logged in and linked). Add env vars with
+  `printf '%s' "$VALUE" | npx vercel@latest env add NAME production --sensitive --yes` (repeat for `preview`).
+  Redeploying production needs the user's explicit OK. Protected previews: `vercel curl <url>/api/...`; in Git Bash
+  prefix `MSYS_NO_PATHCONV=1` or `/api/...` paths get rewritten to `C:/Program Files/Git/api/...`.
+- **Secrets:** never print values from `.env.local`; read them into shell variables (`grep '^NAME=' .env.local | cut -d= -f2-`).
+- **Scripts:** the package is CommonJS, so tsx scripts can't use top-level await — wrap in `main()`. One-off `.cts`
+  helper scripts must sit in the repo folder to resolve `node_modules`; delete them afterwards.
+- **Dev server:** `next dev` refuses to start if another one runs for this folder (the error names its port/PID) —
+  reuse that one or stop it; a server started before `.env.local` changed may still use old env (e.g. files, not Neon).
+- **Testing against live data:** create throwaway accounts (`/api/auth/signup` or `npm run user -- add`) and fake push
+  subscriptions, then remove them (`npm run user -- remove`, `removeSubscription`) — local runs use the production DB.
+  `npm run poll -- --dry` doesn't save the poller state; a real `npm run poll` advances it exactly like the cron job.
 
 ## Testing tips
 
