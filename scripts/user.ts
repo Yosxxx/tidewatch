@@ -1,9 +1,12 @@
 /**
- * Manage who can sign in (and edit). Uses the same storage as the app:
+ * Manage accounts. Uses the same storage as the app:
  * Postgres when DATABASE_URL is set in .env.local, otherwise data/users.json.
+ * Owners can edit; members (who signed up on the site) are read-only.
  *
- *   npm run user -- add <username>      create a user or change their password (asks for it, hidden)
- *   npm run user -- remove <username>   delete a user (signs them out everywhere)
+ *   npm run user -- add <username>       create an owner, or change anyone's password (asks for it, hidden)
+ *   npm run user -- promote <username>   make a member an owner
+ *   npm run user -- demote <username>    make an owner a member
+ *   npm run user -- remove <username>    delete an account (signs them out everywhere)
  *   npm run user -- list
  *   npm run db:import                   copy data/*.json (wallets, settings, push) into the database
  *
@@ -85,13 +88,17 @@ if (cmd === "add") {
   await store.saveUser(name, hashPassword(password));
   console.log(`${existed ? "Changed the password for" : "Created"} ${name} in ${where()}.${existed ? " Their other sessions are signed out." : ""}`);
   ensureJwtSecret();
+} else if (cmd === "promote" || cmd === "demote") {
+  if (!arg) fail(`Usage: npm run user -- ${cmd} <username>`);
+  const user = await store.setRole(arg, cmd === "promote" ? "owner" : "member");
+  console.log(`${user.username} is now ${user.role === "owner" ? "an owner (can edit)" : "a member (read-only)"}.`);
 } else if (cmd === "remove") {
   if (!arg) fail("Usage: npm run user -- remove <username>");
   await store.removeUser(arg);
   console.log(`Removed ${arg.toLowerCase()} from ${where()}.`);
 } else if (cmd === "list") {
   const users = await store.listUsers();
-  console.log(users.length ? users.map((u) => `${u.username}  (since ${new Date(u.createdAt).toISOString().slice(0, 10)})`).join("\n") : "No users yet.");
+  console.log(users.length ? users.map((u) => `${u.username.padEnd(20)} ${u.role.padEnd(7)} since ${new Date(u.createdAt).toISOString().slice(0, 10)}`).join("\n") : "No users yet.");
   console.log(`Stored in ${where()}.`);
 } else if (cmd === "import") {
   if (store.storageKind() !== "postgres") fail("Set DATABASE_URL in .env.local first — import copies data/*.json into that database.");
@@ -106,7 +113,7 @@ if (cmd === "add") {
     console.log(`imported ${key}`);
   }
 } else {
-  fail("Usage: npm run user -- add <username> | remove <username> | list    ·    npm run db:import");
+  fail("Usage: npm run user -- add | promote | demote | remove <username>, or list    ·    npm run db:import");
 }
 }
 

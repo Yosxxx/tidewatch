@@ -3,23 +3,26 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
 /**
- * The signed-in user (who may edit), or null for read-only visitors. Decided on the
- * server (JWT cookie, see lib/auth.ts) and passed down from the root layout.
+ * The signed-in account, or null for visitors. Decided on the server (JWT cookie,
+ * see lib/auth.ts) and passed down from the root layout. Only owners can edit;
+ * members are greeted by name and otherwise see what visitors see.
  * This only shows/hides controls — the API routes enforce it independently.
  */
-const UserCtx = createContext<string | null>(null);
+export type Account = { username: string; role: "owner" | "member" };
+const AccountCtx = createContext<Account | null>(null);
 
-export function OwnerProvider({ username, children }: { username: string | null; children: ReactNode }) {
-  return <UserCtx.Provider value={username}>{children}</UserCtx.Provider>;
+export function OwnerProvider({ account, children }: { account: Account | null; children: ReactNode }) {
+  return <AccountCtx.Provider value={account}>{children}</AccountCtx.Provider>;
 }
 
-/** True when a signed-in user is viewing (they can edit). */
+/** True when the site owner is viewing (they can edit). */
 export function useOwner() {
-  return useContext(UserCtx) !== null;
+  return useContext(AccountCtx)?.role === "owner";
 }
 
+/** The signed-in user's name (owner or member), or null. */
 export function useUsername() {
-  return useContext(UserCtx);
+  return useContext(AccountCtx)?.username ?? null;
 }
 
 // ---------- visitor pop-up preferences (stored only in this browser) ----------

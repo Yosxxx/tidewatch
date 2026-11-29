@@ -5,13 +5,14 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { jwtVerify, SignJWT } from "jose";
 import { DUMMY_HASH, verifyPasswordHash } from "./password";
-import { getUser, type User } from "./store";
+import { getUser, type Role, type User } from "./store";
 
 /**
- * Username + password sign-in with a JWT session cookie. Signed-in users can edit
- * (wallets, alert settings, push); everyone else can only view.
+ * Username + password accounts with a JWT session cookie.
+ * - owner (made with `npm run user -- add`, or promoted): can edit wallets, alert settings and use push.
+ * - member (signed up on /signup): greeted by name, otherwise read-only like a visitor.
  *
- * - Users live in the store (Postgres or data/users.json); add them with `npm run user -- add <name>`.
+ * - Users live in the store (Postgres or data/users.json).
  * - JWT_SECRET (env, ≥32 chars) signs the HS256 token kept in the `tw_session` cookie.
  * - The token carries a fingerprint of the user's password hash, so changing a password or
  *   removing a user signs that user out everywhere. Changing JWT_SECRET signs out everyone.
@@ -49,7 +50,9 @@ export async function createSessionToken(user: User): Promise<string> {
     .sign(key);
 }
 
-async function verifySessionToken(token: string | undefined): Promise<{ username: string } | null> {
+export type Session = { username: string; role: Role };
+
+async function verifySessionToken(token: string | undefined): Promise<Session | null> {
   const key = secretKey();
   if (!key || !token) return null;
   try {
@@ -57,7 +60,7 @@ async function verifySessionToken(token: string | undefined): Promise<{ username
     if (typeof payload.sub !== "string") return null;
     const user = await getUser(payload.sub);
     if (!user || payload.pv !== fingerprint(user)) return null; // removed, or password changed
-    return { username: user.username };
+    return { username: user.username, role: user.role };
   } catch {
     return null; // bad signature, expired, malformed
   }
@@ -66,18 +69,20 @@ async function verifySessionToken(token: string | undefined): Promise<{ username
 /** The signed-in user for this request, or null. Cached per request. */
 export const getSession = cache(async () => verifySessionToken((await cookies()).get(SESSION_COOKIE)?.value));
 
-/** For Server Components and Route Handlers: may this request edit? */
+/** For Server Components and Route Handlers: may this request edit? (owners only) */
 export async function isOwner(): Promise<boolean> {
-  return (await getSession()) !== null;
+  return (await getSession())?.role === "owner";
 }
 
 /**
- * Guard for write routes. Returns a 401 response for visitors, or null when a signed-in user may proceed.
+ * Guard for write routes: 401 for visitors, 403 for members, null when an owner may proceed.
  *   const denied = await requireOwner(); if (denied) return denied;
  */
 export async function requireOwner(): Promise<NextResponse | null> {
-  if (await isOwner()) return null;
-  return NextResponse.json({ error: "Sign in to do this." }, { status: 401 });
+  const session = await getSession();
+  if (session?.role === "owner") return null;
+  if (session) return NextResponse.json({ error: "Only the site owner can do this." }, { status: 403 });
+  return NextResponse.json({ error: "Log in to do this." }, { status: 401 });
 }
 
 export function sessionCookieOptions(maxAgeSec = SESSION_DAYS * 86_400) {
@@ -119,4 +124,20 @@ export function recordLoginFailure(ip: string) {
 
 export function recordLoginSuccess(ip: string) {
   attempts.delete(ip);
+}
+
+// ---------- sign-up limit (in memory, per IP; per instance on serverless) ----------
+const SIGNUPS_PER_HOUR = 3;
+const signups = new Map<string, number[]>();
+
+/** Returns seconds to wait if this IP made too many accounts recently, otherwise 0. */
+export function signupLockedFor(ip: string): number {
+  const now = Date.now();
+  const recent = (signups.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  signups.set(ip, recent);
+  return recent.length >= SIGNUPS_PER_HOUR ? Math.ceil((recent[0] + 3_600_000 - now) / 1000) : 0;
+}
+
+export function recordSignup(ip: string) {
+  signups.set(ip, [...(signups.get(ip) ?? []), Date.now()]);
 }
