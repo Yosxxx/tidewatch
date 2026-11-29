@@ -46,7 +46,10 @@ export async function getSnapshots(): Promise<WalletSnapshot[]> {
 export type ActivityItem = WhaleEvent & {
   walletName: string;
   walletColor: WalletColor;
-  notify: boolean; // passes the user's notification filters
+  /** Passes the site's alert filters (event types + minimum size). Drives the public feed and visitors' pop-ups. */
+  notable: boolean;
+  /** notable AND the owner has alerts on for this wallet. Drives the owner's pop-ups, unread count and push. */
+  notify: boolean;
 };
 
 async function walletEvents(wallet: Wallet, windowMs: number): Promise<WhaleEvent[]> {
@@ -66,7 +69,10 @@ export async function getActivity(opts: { address?: string; limit?: number } = {
   const lists = await Promise.all(
     targets.map(async (w) =>
       (await walletEvents(w, windowMs)).map(
-        (e): ActivityItem => ({ ...e, walletName: w.name, walletColor: w.color, notify: w.alerts && shouldNotify(e, settings) }),
+        (e): ActivityItem => {
+          const notable = shouldNotify(e, settings);
+          return { ...e, walletName: w.name, walletColor: w.color, notable, notify: w.alerts && notable };
+        },
       ),
     ),
   );

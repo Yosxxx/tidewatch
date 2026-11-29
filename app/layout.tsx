@@ -4,6 +4,9 @@ import { GeistMono } from "geist/font/mono";
 import { ActivityProvider } from "@/components/activity";
 import { InstallPrompt } from "@/components/install-prompt";
 import { Nav } from "@/components/nav";
+import { OwnerProvider } from "@/components/owner";
+import { OwnerLink } from "@/components/owner-link";
+import { getSession } from "@/lib/auth";
 import { ScrollThumb } from "@/components/scroll-thumb";
 import "./globals.css";
 
@@ -26,20 +29,28 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Signed-in user = valid JWT session cookie (lib/auth.ts). Visitors get a read-only site.
+  const session = await getSession();
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <body className="min-h-dvh">
-        <ActivityProvider>
-          <Nav />
-          <main className="mx-auto max-w-[1184px] px-5 md:px-8">{children}</main>
-          <footer className="mx-auto flex max-w-[1184px] flex-col gap-1 px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-12 text-xs text-fg-3 md:flex-row md:justify-between md:px-8 md:pt-24">
-            <span>Data from Hyperliquid&apos;s public API · updated every 30s</span>
-            <span>Not financial advice</span>
-          </footer>
-          <InstallPrompt />
-        </ActivityProvider>
-        <ScrollThumb />
+        <OwnerProvider username={session?.username ?? null}>
+          <ActivityProvider>
+            <Nav />
+            <main className="mx-auto max-w-[1184px] px-5 md:px-8">{children}</main>
+            <footer className="mx-auto flex max-w-[1184px] flex-col gap-1 px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-12 text-xs text-fg-3 md:flex-row md:justify-between md:px-8 md:pt-24">
+              <span>Data from Hyperliquid&apos;s public API · updated every 30s</span>
+              <span className="flex gap-3">
+                <span>Not financial advice</span>
+                <span aria-hidden>·</span>
+                <OwnerLink />
+              </span>
+            </footer>
+            <InstallPrompt />
+          </ActivityProvider>
+          <ScrollThumb />
+        </OwnerProvider>
       </body>
     </html>
   );

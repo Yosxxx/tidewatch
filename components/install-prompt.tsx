@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bell, PlusSquare, Share } from "lucide-react";
 import { Logo } from "./nav";
+import { useOwner } from "./owner";
 import { buttonClass } from "./ui";
 
 const LS_KEY = "tw:install-dismissed";
@@ -23,6 +24,7 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.
 export function InstallPrompt() {
   const [mode, setMode] = useState<"ios" | "native" | null>(null);
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const owner = useOwner(); // push alerts are owner-only, so visitors get different wording
 
   useEffect(() => {
     if (isStandalone()) return;
@@ -71,15 +73,16 @@ export function InstallPrompt() {
         </div>
       </div>
       <p className="text-sm leading-relaxed text-fg-2">
-        Add it to your {mode === "ios" ? "Home Screen" : "device"} to get a notification when a whale opens, closes or places orders, even
-        with the site closed.
+        {owner
+          ? `Add it to your ${mode === "ios" ? "Home Screen" : "device"} to get a notification when a whale opens, closes or places orders, even with the site closed.`
+          : `Add it to your ${mode === "ios" ? "Home Screen" : "device"} for one-tap access to the whales' positions and live activity.`}
       </p>
       {mode === "ios" && (
         <ol className="overflow-hidden rounded-[14px] bg-bg">
           {[
             ["Tap Share in the toolbar below", Share],
             ["Choose “Add to Home Screen”", PlusSquare],
-            ["Open Tidewatch from your Home Screen and turn on alerts", Bell],
+            [owner ? "Open Tidewatch from your Home Screen and turn on alerts" : "Open Tidewatch from your Home Screen", Bell],
           ].map(([text, Icon], i) => {
             const I = Icon as typeof Share;
             return (

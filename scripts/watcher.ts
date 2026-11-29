@@ -6,7 +6,7 @@
  *   npm run watcher            send pushes (needs VAPID keys in .env.local)
  *   npm run watcher -- --dry   only print the alerts it would send
  *
- * Run it on any always-on machine next to the Next.js server (it shares the data/ folder).
+ * Run it on any always-on machine: next to the Next.js server (sharing data/), or anywhere with the same DATABASE_URL.
  * Serverless functions can't hold a WebSocket open, so this can't live inside Next.js on Vercel.
  */
 import { existsSync, readFileSync } from "node:fs";

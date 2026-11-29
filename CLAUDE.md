@@ -15,6 +15,9 @@ npm run typecheck    # tsc --noEmit — run after every change
 npm run watcher      # long-running push sender; `npm run watcher -- --dry` only prints alerts
 npm run vapid        # print a VAPID key pair for .env.local
 npm run icons        # regenerate public/icons/*.png from scripts/gen-icons.mjs
+npm run user -- add <name>   # create a user / change their password (also writes JWT_SECRET if missing)
+npm run user -- remove <name> | list
+npm run db:import    # copy data/*.json into the Postgres database (DATABASE_URL)
 ```
 
 There is no test suite. Verify changes with `npm run typecheck`, `npm run build`, and by loading the pages
@@ -36,19 +39,25 @@ app/
   wallets/[address]/      Wallet detail: summary, positions (inline chart on desktop, bottom sheet on phones),
                           builder markets (HIP-3, e.g. xyz), recent activity
   alerts/page.tsx         Feed + notification settings → components/alerts-view.tsx
+  login/page.tsx          Sign-in (username + password) → components/login-form.tsx (noindex)
   manifest.ts             PWA manifest
   api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
-                          candles, fills, push/subscribe (POST/DELETE), push/test
-components/               client + server UI (see "UI conventions")
+                          candles, fills, push/subscribe (POST/DELETE), push/test, auth/login, auth/logout
+components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
+                          useUsername + visitor pop-up prefs, owner-link.tsx = footer sign-in/out
 lib/
   hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
   events.ts               fills/orders → WhaleEvent; notification rules; human-readable text (describe)
   data.ts                 server-only aggregation: getSnapshot(s), getActivity
-  store.ts                JSON-file storage in data/ (wallets, settings, push subscriptions) — the only storage layer
+  store.ts                the only storage layer: JSON docs (wallets, settings, subscriptions, users) in Neon
+                          Postgres table `tidewatch_docs` when DATABASE_URL is set, else files in data/
   push.ts                 Web Push sender (VAPID from env)
+  auth.ts                 server-only: credentials check, JWT session (jose), getSession/isOwner/requireOwner
+  password.ts             scrypt hash/verify (no Next imports, shared with scripts/user.ts)
   metrics.ts, format.ts, types.ts, http.ts
 public/sw.js              service worker: shows pushes, focuses/opens the app on click
 scripts/watcher.ts        WebSocket watcher → push notifications (run on an always-on host)
+scripts/user.ts           user management + db:import (tsx; no top-level await — package is CJS)
 data/                     runtime JSON (git-ignored); seeded with three example whales on first read
 ```
 
@@ -59,13 +68,23 @@ data/                     runtime JSON (git-ignored); seeded with three example 
   never adds them to the main-market totals on the wallet page (the Overview sums everything).
   Mark price = `positionValue / |szi|`.
 - **Activity** (`getActivity`): `userFills` (newest 2000) + `frontendOpenOrders` (main + each dex the wallet trades)
-  → `fillsToEvents` / `ordersToEvents` → `ActivityItem` (adds wallet name/colour and `notify` = passes the user's
-  filters). Fills on the same coin and direction within `groupWindowSec` become one event.
+  → `fillsToEvents` / `ordersToEvents` → `ActivityItem` (adds wallet name/colour, `notable` = passes the site's
+  filters, and `notify` = `notable` and the wallet's alerts are on). Public feeds use `notable`; the owner's
+  pop-ups and push use `notify`. Fills on the same coin and direction within `groupWindowSec` become one event.
 - **Event types**: opened, increased, reduced, closed, flipped, limit, trigger. Classification uses the position
   before/after the group; `before` is the min (buys) / max (sells) `startPosition`, because many fills share a
   timestamp and arrive out of order.
 - **In-app toasts**: `ActivityProvider` (components/activity.tsx) polls `/api/activity` every 30s, toasts new
   events that pass filters, tracks unread via `localStorage` (`tw:lastSeen`, `tw:toasted`, `tw:cooldown`).
+  Owner: `notify` + the settings' pop-up switch. Visitors: `notable` minus wallets they muted, with their own
+  switch, stored in `localStorage` `tw:visitor` (`useVisitorPrefs`).
+- **Sign-in**: the site is public read-only; signed-in users (username + password, created with `npm run user`,
+  no sign-up page) can write. `/api/auth/login` checks the scrypt hash (dummy hash for unknown users) and sets the
+  `tw_session` cookie: an HS256 JWT (`JWT_SECRET`, `sub` = username, `pv` = fingerprint of the password hash, 90 days;
+  HttpOnly, SameSite=Lax, Secure in prod). Each check re-reads the user, so a changed password or removed user is
+  signed out. 5 bad attempts/IP → 15-min lock (in memory, per instance). **Every write route starts with
+  `const denied = await requireOwner(); if (denied) return denied;`** — hiding buttons via `useOwner()` /
+  `isOwner()` is cosmetic. GET routes stay public. Push is for signed-in users only.
 - **Push**: the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
   buffers fills/orders, flushes after 15s quiet or 60s max, keeps only orders still resting (checked via REST),
   then sends Web Push to every subscription in `data/subscriptions.json`.
@@ -126,15 +145,17 @@ Tokens live in `app/globals.css` `@theme` and mirror the Figma "Tidewatch v2" va
 
 ## Environment
 
-`.env.local` (git-ignored): `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. The watcher reads
-the same file. `DATA_DIR` overrides the `data/` location. Push needs HTTPS in production (localhost is fine);
+`.env.local` (git-ignored): `DATABASE_URL` (optional, Neon Postgres), `JWT_SECRET` (≥32 chars),
+`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`npm run vapid >> .env.local`). Password hashes
+use `:` separators (`scrypt:N:r:p:salt:hash`), never `$` (Next expands `$NAME` in .env values). The watcher and
+scripts/user.ts read the same file. `DATA_DIR` overrides the `data/` location. Push needs HTTPS in production (localhost is fine);
 iOS needs the PWA installed to the Home Screen (iOS 16.4+).
 
 ## Deploying
 
-The web app runs anywhere Node runs. The watcher keeps WebSockets open, so it must run on an always-on host
-(VPS/Railway/Fly), not serverless; run it next to the app so both share `data/`, or replace `lib/store.ts` with a
-database (it is the only file that touches storage).
+Vercel: set `DATABASE_URL` (Neon), `JWT_SECRET` and VAPID keys; the serverless filesystem is read-only, so file
+storage won't work there. The watcher keeps WebSockets open, so it must run on an always-on host (VPS/Railway/Fly)
+with the same `DATABASE_URL`. Single-server setups can skip the database and share `data/`.
 
 ## Testing tips
 

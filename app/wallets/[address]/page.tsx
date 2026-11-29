@@ -7,6 +7,7 @@ import { EventItem } from "@/components/event-item";
 import { PositionsTable } from "@/components/positions-table";
 import { Card, cn, SectionHeading, Summary, Tag, WalletAvatar } from "@/components/ui";
 import { CopyAddress, WalletActions } from "@/components/wallet-actions";
+import { isOwner } from "@/lib/auth";
 import { getActivity, getSnapshot } from "@/lib/data";
 import { pct, signedUsd, usd } from "@/lib/format";
 import { accountPnl, RISK_DISTANCE, walletStats } from "@/lib/metrics";
@@ -26,14 +27,14 @@ export default async function WalletPage({ params }: Props) {
   const { address } = await params;
   const wallet = (await listWallets()).find((w) => w.address === address.toLowerCase());
   if (!wallet) notFound();
-  const [snap, activity] = await Promise.all([getSnapshot(wallet), getActivity({ address: wallet.address, limit: 40 })]);
+  const [snap, activity, owner] = await Promise.all([getSnapshot(wallet), getActivity({ address: wallet.address, limit: 40 }), isOwner()]);
   const st = walletStats(snap);
   const core = snap.core;
   const corePnl = accountPnl(core.positions);
   const coreLev = core.accountValue > 0 ? core.notional / core.accountValue : 0;
   const risky = st.minLiqDistance !== null && st.minLiqDistance < RISK_DISTANCE;
   const builderPositions = snap.builders.reduce((a, b) => a + b.positions.length, 0);
-  const notable = activity.filter((e) => e.notify);
+  const notable = activity.filter((e) => e.notable);
   const recent = (notable.length ? notable : activity).slice(0, 6);
 
   return (
@@ -63,6 +64,7 @@ export default async function WalletPage({ params }: Props) {
             <CopyAddress address={wallet.address} />
           </div>
         </div>
+        {owner && (
         <div className="ml-auto shrink-0">
           <WalletActions
             wallet={wallet}
@@ -73,6 +75,7 @@ export default async function WalletPage({ params }: Props) {
             ]}
           />
         </div>
+        )}
       </section>
 
       {snap.error && <Card className="mb-6 p-5 text-sm text-short">Couldn&apos;t load positions: {snap.error}</Card>}

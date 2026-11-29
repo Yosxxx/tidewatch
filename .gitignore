@@ -14,3 +14,7 @@ npm-debug.log*
 .claude/settings.local.json
 # Keys and certificates
 *.pem
+
+.vercel
+.env*
+!.env.example

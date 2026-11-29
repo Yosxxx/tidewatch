@@ -1,15 +1,20 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type { PushSubscription } from "web-push";
 import { DEFAULT_SETTINGS, MAX_WALLETS, WALLET_COLORS, type Settings, type Wallet, type WalletColor } from "./types";
 
 /**
- * A deliberately small JSON-file store. It works for running locally or on a
- * single server (where the watcher runs too). For serverless hosting, swap
- * these functions for a database — nothing else needs to change.
+ * The only storage layer. Everything is a small JSON document (wallets, settings,
+ * push subscriptions, users), kept in one of two places:
+ *   - DATABASE_URL set (Neon Postgres, e.g. on Vercel): table `tidewatch_docs`
+ *   - otherwise: JSON files in data/ (local dev, or a single always-on server)
+ * The documents are tiny (≤10 wallets), so whole-document read/modify/write is fine.
  */
 // turbopackIgnore: this is runtime data, not something to bundle or trace.
 const DATA_DIR = process.env.DATA_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "data");
+
+export const storageKind = (): "postgres" | "files" => (process.env.DATABASE_URL ? "postgres" : "files");
 
 const SEED_WALLETS: Wallet[] = [
   { address: "0x469e9a7f624b04c24f0e64edf8d8a277e6bf58a5", name: "Whale 01", color: "blue", alerts: true, addedAt: Date.UTC(2026, 10, 12) },
@@ -17,32 +22,67 @@ const SEED_WALLETS: Wallet[] = [
   { address: "0x3ff54fd26855db3758d0b5ae7aed47440c47f705", name: "Whale 03", color: "teal", alerts: true, addedAt: Date.UTC(2026, 10, 27) },
 ];
 
-async function readJson<T>(file: string, fallback: T): Promise<T> {
+export type DocKey = "wallets" | "settings" | "subscriptions" | "users";
+
+// ---------- Postgres backend ----------
+let sqlClient: NeonQueryFunction<false, false> | null = null;
+let tableReady: Promise<unknown> | null = null;
+function db() {
+  sqlClient ??= neon(process.env.DATABASE_URL!);
+  tableReady ??= sqlClient`
+    CREATE TABLE IF NOT EXISTS tidewatch_docs (
+      key text PRIMARY KEY,
+      value jsonb NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`.catch((err: unknown) => {
+    tableReady = null; // retry on the next call
+    throw err;
+  });
+  return { sql: sqlClient, ready: tableReady };
+}
+
+// ---------- file backend ----------
+async function readFileDoc<T>(key: DocKey): Promise<T | undefined> {
   try {
-    return JSON.parse(await readFile(path.join(DATA_DIR, file), "utf8")) as T;
+    return JSON.parse(await readFile(path.join(DATA_DIR, `${key}.json`), "utf8")) as T;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw err;
   }
 }
 
-// Serialize writes per file so concurrent requests can't interleave.
-const queues = new Map<string, Promise<unknown>>();
-async function writeJson(file: string, value: unknown) {
-  const prev = queues.get(file) ?? Promise.resolve();
-  const next = prev.then(async () => {
-    await mkdir(DATA_DIR, { recursive: true });
-    const target = path.join(DATA_DIR, file);
-    const tmp = `${target}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(value, null, 2));
-    await rename(tmp, target);
-  });
-  queues.set(file, next.catch(() => {}));
-  return next;
+async function writeFileDoc(key: DocKey, value: unknown) {
+  await mkdir(DATA_DIR, { recursive: true });
+  const target = path.join(DATA_DIR, `${key}.json`);
+  const tmp = `${target}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(value, null, 2));
+  await rename(tmp, target);
 }
 
-// ---------- Wallets ----------
-export const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+// ---------- documents ----------
+export async function readDoc<T>(key: DocKey, fallback: T): Promise<T> {
+  if (storageKind() === "files") return (await readFileDoc<T>(key)) ?? fallback;
+  const { sql, ready } = db();
+  await ready;
+  const rows = (await sql`SELECT value FROM tidewatch_docs WHERE key = ${key}`) as { value: T }[];
+  return rows.length ? rows[0].value : fallback;
+}
+
+// Serialize writes per document (within this process) so concurrent requests can't interleave.
+const queues = new Map<string, Promise<unknown>>();
+export async function writeDoc(key: DocKey, value: unknown) {
+  const prev = queues.get(key) ?? Promise.resolve();
+  const next = prev.then(async () => {
+    if (storageKind() === "files") return writeFileDoc(key, value);
+    const { sql, ready } = db();
+    await ready;
+    await sql`
+      INSERT INTO tidewatch_docs (key, value, updated_at) VALUES (${key}, ${JSON.stringify(value)}::jsonb, now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+  });
+  queues.set(key, next.catch(() => {}));
+  return next;
+}
 
 export class StoreError extends Error {
   constructor(message: string, public status = 400) {
@@ -50,8 +90,11 @@ export class StoreError extends Error {
   }
 }
 
+// ---------- Wallets ----------
+export const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+
 export async function listWallets(): Promise<Wallet[]> {
-  return readJson<Wallet[]>("wallets.json", SEED_WALLETS);
+  return readDoc<Wallet[]>("wallets", SEED_WALLETS);
 }
 
 export async function getWallet(address: string): Promise<Wallet | undefined> {
@@ -81,7 +124,7 @@ export async function addWallet(input: { address?: unknown; name?: unknown; colo
     alerts: input.alerts === undefined ? true : !!input.alerts,
     addedAt: Date.now(),
   };
-  await writeJson("wallets.json", [...wallets, wallet]);
+  await writeDoc("wallets", [...wallets, wallet]);
   return wallet;
 }
 
@@ -97,7 +140,7 @@ export async function updateWallet(address: string, patch: { name?: unknown; col
     alerts: patch.alerts === undefined ? w.alerts : !!patch.alerts,
   };
   wallets[i] = updated;
-  await writeJson("wallets.json", wallets);
+  await writeDoc("wallets", wallets);
   return updated;
 }
 
@@ -105,12 +148,12 @@ export async function removeWallet(address: string) {
   const wallets = await listWallets();
   const next = wallets.filter((w) => w.address !== address.toLowerCase());
   if (next.length === wallets.length) throw new StoreError("Wallet not found.", 404);
-  await writeJson("wallets.json", next);
+  await writeDoc("wallets", next);
 }
 
 // ---------- Settings ----------
 export async function getSettings(): Promise<Settings> {
-  const s = await readJson<Partial<Settings>>("settings.json", {});
+  const s = await readDoc<Partial<Settings>>("settings", {});
   return {
     ...DEFAULT_SETTINGS,
     ...s,
@@ -141,22 +184,54 @@ export async function saveSettings(input: Partial<Settings>): Promise<Settings> 
       push: bool(input.channels?.push, cur.channels.push),
     },
   };
-  await writeJson("settings.json", next);
+  await writeDoc("settings", next);
   return next;
 }
 
 // ---------- Push subscriptions ----------
 export async function listSubscriptions(): Promise<PushSubscription[]> {
-  return readJson<PushSubscription[]>("subscriptions.json", []);
+  return readDoc<PushSubscription[]>("subscriptions", []);
 }
 
 export async function saveSubscription(sub: PushSubscription) {
   if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) throw new StoreError("Invalid push subscription.");
   const subs = (await listSubscriptions()).filter((s) => s.endpoint !== sub.endpoint);
-  await writeJson("subscriptions.json", [...subs, { endpoint: sub.endpoint, keys: sub.keys }]);
+  await writeDoc("subscriptions", [...subs, { endpoint: sub.endpoint, keys: sub.keys }]);
 }
 
 export async function removeSubscription(endpoint: string) {
   const subs = await listSubscriptions();
-  await writeJson("subscriptions.json", subs.filter((s) => s.endpoint !== endpoint));
+  await writeDoc("subscriptions", subs.filter((s) => s.endpoint !== endpoint));
+}
+
+// ---------- Users (who may edit; everyone else is a read-only visitor) ----------
+export type User = { username: string; passwordHash: string; createdAt: number };
+export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+
+export async function listUsers(): Promise<User[]> {
+  return readDoc<User[]>("users", []);
+}
+
+export async function getUser(username: string): Promise<User | undefined> {
+  const name = username.trim().toLowerCase();
+  return (await listUsers()).find((u) => u.username === name);
+}
+
+/** Creates the user, or replaces the password of an existing one. */
+export async function saveUser(username: string, passwordHash: string): Promise<User> {
+  const name = username.trim().toLowerCase();
+  if (!USERNAME_RE.test(name)) throw new StoreError("Usernames are 3–32 characters: a–z, 0–9, dot, dash or underscore.");
+  const users = await listUsers();
+  const existing = users.find((u) => u.username === name);
+  const user: User = { username: name, passwordHash, createdAt: existing?.createdAt ?? Date.now() };
+  await writeDoc("users", [...users.filter((u) => u.username !== name), user]);
+  return user;
+}
+
+export async function removeUser(username: string) {
+  const name = username.trim().toLowerCase();
+  const users = await listUsers();
+  const next = users.filter((u) => u.username !== name);
+  if (next.length === users.length) throw new StoreError("User not found.", 404);
+  await writeDoc("users", next);
 }
