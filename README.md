@@ -4,7 +4,7 @@ Track the open futures positions of Hyperliquid wallets, and get notified when a
 **opens**, **closes**, **adds to / trims** a position, or **places limit orders**.
 
 - Live positions on Hyperliquid's main perps market **and builder markets** (e.g. `xyz` stocks)
-- Wallet CRUD for signed-in users (username + password); everyone else gets a read-only view
+- Accounts (sign up / log in): the owner edits wallets; members and visitors get a read-only view
 - Activity feed built from real fills and open orders, grouped into whale-sized events
 - In-app toasts while the site is open, **Web Push** notifications when it's closed (PWA)
 - Dark, shadcn-style neutral UI; responsive mobile website
@@ -13,32 +13,34 @@ Track the open futures positions of Hyperliquid wallets, and get notified when a
 
 ```bash
 npm install
-npm run user -- add <username>   # once: create your login (see "Sign-in")
+npm run user -- add <username>   # once: create your owner account (see "Accounts")
 npm run dev                      # http://localhost:3000
 ```
 
 Without `DATABASE_URL`, wallets, settings, push subscriptions and users are stored as JSON in `data/`
 (created on first write; it starts with three example whales). With `DATABASE_URL` they go to Postgres.
 
-## Sign-in
+## Accounts
 
-The site is **public to view** and **editable only when signed in** (username + password):
+The site is **public to view**. Anyone can **sign up** (header → Sign up) with a username and password,
+but only **owners** can change anything:
 
-| | Visitors | Signed in |
-|---|---|---|
-| Overview, wallet pages, charts, activity feed | ✅ | ✅ |
-| Add / edit / remove wallets, alert settings | ❌ | ✅ |
-| Push notifications (Turn on / Send test) | ❌ | ✅ |
-| Pop-ups while the site is open | ✅ their own switch + per-wallet mute, saved in their browser | ✅ |
+| | Visitors | Members (signed up) | Owners |
+|---|---|---|---|
+| Overview, wallet pages, charts, activity feed | ✅ | ✅ | ✅ |
+| "Hello, <name>" in the header | – | ✅ | ✅ |
+| Add / edit / remove wallets, alert settings | ❌ | ❌ | ✅ |
+| Push notifications (Turn on / Send test) | ❌ | ❌ | ✅ |
+| Pop-ups while the site is open | ✅ own switch + per-wallet mute, saved in the browser | ✅ same | ✅ |
 
-- **Users:** `npm run user -- add <username>` creates a user or changes their password (asked for, hidden);
-  `npm run user -- remove <username>` and `npm run user -- list`. Users are stored with an scrypt
-  password hash in the same storage as everything else. There is no sign-up page.
-- **Sign in:** "Sign in" in the footer (`/login`). You get a JWT (HS256, signed with `JWT_SECRET`) in an
-  `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production) that lasts 90 days. Changing a password or
-  removing a user signs that user out everywhere. 5 wrong attempts lock that IP out for 15 minutes.
-- **Enforcement is on the server:** every route that changes something returns `401` without a valid
-  session, so hiding the buttons is only cosmetic.
+- **Owners** are made from the terminal: `npm run user -- add <username>` (also changes anyone's password),
+  `npm run user -- promote <username>` turns a member into an owner, `demote` the reverse,
+  `remove` deletes an account, `list` shows everyone with their role.
+- **Sessions:** a JWT (HS256, signed with `JWT_SECRET`) in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in
+  production) that lasts 90 days. Changing a password or removing a user signs them out everywhere.
+  5 wrong passwords lock that IP out for 15 minutes; one IP can create 3 accounts per hour.
+- **Enforcement is on the server:** every route that changes something returns `401` for visitors and
+  `403` for members, so hiding the buttons is only cosmetic.
 
 ## Push notifications
 
@@ -51,7 +53,7 @@ npm run dev                  # in one terminal
 npm run watcher              # in another (or: npm run watcher -- --dry to only print alerts)
 ```
 
-Then sign in, open **Alerts → Turn on push alerts** and press **Send test**. Push is for signed-in users only.
+Then log in as an owner, open **Alerts → Turn on push alerts** and press **Send test**. Push is owner-only.
 
 - **Android / desktop Chrome, Edge, Firefox, Safari (macOS 13+):** works in the browser.
 - **iPhone / iPad (iOS 16.4+):** add the site to the Home Screen first (Share → Add to Home Screen),

@@ -15,7 +15,8 @@ npm run typecheck    # tsc --noEmit — run after every change
 npm run watcher      # long-running push sender; `npm run watcher -- --dry` only prints alerts
 npm run vapid        # print a VAPID key pair for .env.local
 npm run icons        # regenerate public/icons/*.png from scripts/gen-icons.mjs
-npm run user -- add <name>   # create a user / change their password (also writes JWT_SECRET if missing)
+npm run user -- add <name>   # create an owner / change anyone's password (also writes JWT_SECRET if missing)
+npm run user -- promote <name>   # make a signed-up member an owner (demote does the reverse)
 npm run user -- remove <name> | list
 npm run db:import    # copy data/*.json into the Postgres database (DATABASE_URL)
 ```
@@ -39,12 +40,13 @@ app/
   wallets/[address]/      Wallet detail: summary, positions (inline chart on desktop, bottom sheet on phones),
                           builder markets (HIP-3, e.g. xyz), recent activity
   alerts/page.tsx         Feed + notification settings → components/alerts-view.tsx
-  login/page.tsx          Sign-in (username + password) → components/login-form.tsx (noindex)
+  login/page.tsx          Log in  ┐ both → AuthForm in components/login-form.tsx (noindex);
+  signup/page.tsx         Sign up ┘ header (nav.tsx) has Log in / Sign up, or "Hello, <name>" + Log out
   manifest.ts             PWA manifest
   api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
-                          candles, fills, push/subscribe (POST/DELETE), push/test, auth/login, auth/logout
+                          candles, fills, push/subscribe (POST/DELETE), push/test, auth/login, auth/signup, auth/logout
 components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
-                          useUsername + visitor pop-up prefs, owner-link.tsx = footer sign-in/out
+                          useUsername + visitor pop-up prefs
 lib/
   hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
   events.ts               fills/orders → WhaleEvent; notification rules; human-readable text (describe)
@@ -78,13 +80,16 @@ data/                     runtime JSON (git-ignored); seeded with three example 
   events that pass filters, tracks unread via `localStorage` (`tw:lastSeen`, `tw:toasted`, `tw:cooldown`).
   Owner: `notify` + the settings' pop-up switch. Visitors: `notable` minus wallets they muted, with their own
   switch, stored in `localStorage` `tw:visitor` (`useVisitorPrefs`).
-- **Sign-in**: the site is public read-only; signed-in users (username + password, created with `npm run user`,
-  no sign-up page) can write. `/api/auth/login` checks the scrypt hash (dummy hash for unknown users) and sets the
+- **Accounts**: the site is public read-only. Users have a `role`: **owner** (created with `npm run user`, or users
+  saved before roles existed) can write; **member** (made on `/signup`, `/api/auth/signup`, 3 per IP per hour) is
+  only greeted by name and otherwise read-only. `useOwner()`/`isOwner()` mean owner; `useUsername()` is any
+  signed-in user. `requireOwner()` returns 401 for visitors, 403 for members. Promote with `npm run user -- promote`.
+  `/api/auth/login` checks the scrypt hash (dummy hash for unknown users) and sets the
   `tw_session` cookie: an HS256 JWT (`JWT_SECRET`, `sub` = username, `pv` = fingerprint of the password hash, 90 days;
   HttpOnly, SameSite=Lax, Secure in prod). Each check re-reads the user, so a changed password or removed user is
   signed out. 5 bad attempts/IP → 15-min lock (in memory, per instance). **Every write route starts with
   `const denied = await requireOwner(); if (denied) return denied;`** — hiding buttons via `useOwner()` /
-  `isOwner()` is cosmetic. GET routes stay public. Push is for signed-in users only.
+  `isOwner()` is cosmetic. GET routes stay public. Push is owner-only.
 - **Push**: the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
   buffers fills/orders, flushes after 15s quiet or 60s max, keeps only orders still resting (checked via REST),
   then sends Web Push to every subscription in `data/subscriptions.json`.

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Bell, Menu, X } from "lucide-react";
+import { Bell, LogOut, Menu, X } from "lucide-react";
 import { localTime, localZone } from "@/lib/format";
 import { useActivity } from "./activity";
-import { cn } from "./ui";
+import { logOut } from "./login-form";
+import { useUsername } from "./owner";
+import { buttonClass, cn } from "./ui";
 
 const LINKS = [
   { href: "/", label: "Overview" },
@@ -42,8 +44,25 @@ function useUtcClock() {
 const iconButton =
   "relative inline-flex size-11 items-center justify-center rounded-xl border border-line transition-colors hover:bg-muted md:size-10 md:rounded-[10px]";
 
+/** Header account area: Log in / Sign up for visitors, "Hello, name" + Log out when signed in. */
+function useLogout() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return {
+    busy,
+    run: async () => {
+      setBusy(true);
+      await logOut();
+      router.refresh();
+      setBusy(false);
+    },
+  };
+}
+
 export function Nav() {
   const path = usePathname();
+  const username = useUsername();
+  const logout = useLogout();
   const { unread } = useActivity();
   const [open, setOpen] = useState(false);
   const now = useUtcClock();
@@ -84,6 +103,27 @@ export function Nav() {
             <Bell className="size-5 md:size-[18px]" />
             {unread > 0 && <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-short ring-2 ring-bg" />}
           </Link>
+          <div className="hidden items-center gap-2 md:flex">
+            {username ? (
+              <>
+                <span className="max-w-[180px] truncate text-sm text-fg-2">
+                  Hello, <span className="font-medium text-fg">{username}</span>
+                </span>
+                <button type="button" onClick={logout.run} disabled={logout.busy} className={buttonClass("ghost", "sm")}>
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className={cn(buttonClass("ghost", "sm"), path === "/login" && "bg-muted")}>
+                  Log in
+                </Link>
+                <Link href="/signup" className={buttonClass("primary", "sm")}>
+                  Sign up
+                </Link>
+              </>
+            )}
+          </div>
           <button
             type="button"
             aria-label={open ? "Close menu" : "Open menu"}
@@ -110,6 +150,28 @@ export function Nav() {
               {l.href === "/alerts" && unread > 0 && <span className="text-sm text-fg-3">{unread} new</span>}
             </Link>
           ))}
+          <div className="mt-3 border-t border-line-subtle pt-4">
+            {username ? (
+              <div className="flex items-center justify-between gap-3 px-3">
+                <span className="truncate text-base text-fg-2">
+                  Hello, <span className="font-medium text-fg">{username}</span>
+                </span>
+                <button type="button" onClick={logout.run} disabled={logout.busy} className={buttonClass("secondary")}>
+                  <LogOut className="size-4" />
+                  Log out
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <Link href="/login" className={buttonClass("secondary")}>
+                  Log in
+                </Link>
+                <Link href="/signup" className={buttonClass("primary")}>
+                  Sign up
+                </Link>
+              </div>
+            )}
+          </div>
         </nav>
       )}
     </header>

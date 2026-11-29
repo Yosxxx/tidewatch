@@ -7,7 +7,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
  */
 const N = 16384, R = 8, P = 1, KEYLEN = 64;
 const UNICODE_FORM = "NFKC"; // so the same password typed on different devices hashes the same
-export const MIN_PASSWORD_LENGTH = 12;
+export const MIN_PASSWORD_LENGTH = 8;
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);

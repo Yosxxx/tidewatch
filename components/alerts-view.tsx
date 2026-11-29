@@ -187,7 +187,7 @@ export function AlertsView({
               </SettingsCard>
               <SettingsCard
                 title="Push notifications"
-                description="Alerts on a closed site are only sent to signed-in users' devices. You'll see pop-ups and this feed whenever the site is open."
+                description="Alerts on a closed site are only sent to the site owner's devices. You'll see pop-ups and this feed whenever the site is open."
               >
                 <div className="h-2" />
               </SettingsCard>
