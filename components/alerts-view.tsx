@@ -8,7 +8,8 @@ import type { Settings, Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { EventItem } from "./event-item";
 import { useLocalReady } from "./local-time";
-import { useOwner, useVisitorPrefs } from "./owner";
+import Link from "next/link";
+import { useOwner, useUsername, useVisitorPrefs } from "./owner";
 import { PushControls } from "./push-controls";
 import { buttonClass, Card, cn, Toggle } from "./ui";
 
@@ -43,6 +44,7 @@ export function AlertsView({
 }) {
   const { markAllRead } = useActivity();
   const owner = useOwner();
+  const member = useUsername() !== null && !owner;
   const { prefs, setPopups, toggleMute } = useVisitorPrefs();
   /** Whether an event alerts this viewer (owner: their wallet switches; visitor: not muted in this browser). */
   const alerting = (e: ActivityItem) => (owner ? e.notify : e.notable && !prefs.muted.includes(e.address));
@@ -171,7 +173,14 @@ export function AlertsView({
         <div className="grid w-full shrink-0 items-start gap-5 md:grid-cols-2 xl:sticky xl:top-6 xl:flex xl:w-[380px] xl:flex-col">
           {!owner ? (
             <>
-              <SettingsCard title="Your pop-ups" description="Saved only in this browser. They don't change anything for anyone else.">
+              <SettingsCard
+                title={member ? "Your alerts" : "Your pop-ups"}
+                description={
+                  member
+                    ? "Wallets you switch off here won't pop up or send push notifications to your devices. Only affects you."
+                    : "Saved only in this browser. They don't change anything for anyone else."
+                }
+              >
                 <Row title="Show pop-ups while the site is open" checked={prefs.popups} onChange={setPopups} />
                 <div className="px-6 pb-2 pt-3 text-[13px] font-medium text-fg-3">Wallets</div>
                 {wallets.map((w) => (
@@ -185,12 +194,27 @@ export function AlertsView({
                 ))}
                 <Row title="Show smaller trades in the feed" checked={showSmall} onChange={setShowSmall} />
               </SettingsCard>
-              <SettingsCard
-                title="Push notifications"
-                description="Alerts on a closed site are only sent to the site owner's devices. You'll see pop-ups and this feed whenever the site is open."
-              >
-                <div className="h-2" />
-              </SettingsCard>
+              {member ? (
+                <SettingsCard title="Push notifications" description="Get alerts on this device even when Tidewatch is closed.">
+                  <div className="px-6 pb-2 pt-1">
+                    <PushControls vapidKey={vapidKey} />
+                  </div>
+                </SettingsCard>
+              ) : (
+                <SettingsCard
+                  title="Push notifications"
+                  description="Get whale alerts on your phone or computer even when Tidewatch is closed. It's free: create an account, then turn them on here."
+                >
+                  <div className="flex gap-2 px-6 pb-2 pt-1">
+                    <Link href="/signup" className={buttonClass("primary")}>
+                      Sign up
+                    </Link>
+                    <Link href="/login" className={buttonClass("ghost")}>
+                      Log in
+                    </Link>
+                  </div>
+                </SettingsCard>
+              )}
             </>
           ) : (
           <>

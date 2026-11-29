@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bell, PlusSquare, Share } from "lucide-react";
 import { Logo } from "./nav";
-import { useOwner } from "./owner";
+import { useUsername } from "./owner";
 import { buttonClass } from "./ui";
 
 const LS_KEY = "tw:install-dismissed";
@@ -24,7 +24,7 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.
 export function InstallPrompt() {
   const [mode, setMode] = useState<"ios" | "native" | null>(null);
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
-  const owner = useOwner(); // push alerts are owner-only, so visitors get different wording
+  const owner = useUsername() !== null; // anyone signed in can get push alerts; visitors get different wording
 
   useEffect(() => {
     if (isStandalone()) return;

@@ -30,8 +30,8 @@ but only **owners** can change anything:
 | Overview, wallet pages, charts, activity feed | ✅ | ✅ | ✅ |
 | "Hello, <name>" in the header | – | ✅ | ✅ |
 | Add / edit / remove wallets, alert settings | ❌ | ❌ | ✅ |
-| Push notifications (Turn on / Send test) | ❌ | ❌ | ✅ |
-| Pop-ups while the site is open | ✅ own switch + per-wallet mute, saved in the browser | ✅ same | ✅ |
+| Push notifications (Turn on / Send test) | ❌ | ✅ for the wallets they haven't muted | ✅ by the alert settings |
+| Pop-ups while the site is open | ✅ own switch + per-wallet mute, saved in the browser | ✅ same, mutes saved to the account | ✅ |
 
 - **Owners** are made from the terminal: `npm run user -- add <username>` (also changes anyone's password),
   `npm run user -- promote <username>` turns a member into an owner, `demote` the reverse,
@@ -53,7 +53,8 @@ npm run dev                  # in one terminal
 npm run watcher              # in another (or: npm run watcher -- --dry to only print alerts)
 ```
 
-Then log in as an owner, open **Alerts → Turn on push alerts** and press **Send test**. Push is owner-only.
+Then log in (owner or member), open **Alerts → Turn on push alerts** and press **Send test** (it only pings your own devices).
+Owners get what the alert settings allow; members get everything the feed shows except wallets they switched off.
 
 - **Android / desktop Chrome, Edge, Firefox, Safari (macOS 13+):** works in the browser.
 - **iPhone / iPad (iOS 16.4+):** add the site to the Home Screen first (Share → Add to Home Screen),

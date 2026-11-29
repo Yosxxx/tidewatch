@@ -12,8 +12,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cooldownKey, describe, EVENT_LABEL, fillsToEvents, ORDER_COOLDOWN_MS, ordersToEvents, shouldNotify } from "../lib/events";
 import { INFO_URL, WS_URL, type RawFill, type RawOrder } from "../lib/hyperliquid";
-import { pushConfigured, sendPush } from "../lib/push";
-import { getSettings, listWallets } from "../lib/store";
+import { pushConfigured, sendPush, wantsAlert } from "../lib/push";
+import { getSettings, listUsers, listWallets, type User } from "../lib/store";
 import type { Wallet, WhaleEvent } from "../lib/types";
 
 // ---- env (.env.local, then .env) ----
@@ -178,24 +178,33 @@ async function syncWallets() {
 async function tick() {
   const settings = await getSettings();
   const windowMs = settings.groupWindowSec * 1000;
+  let users: Map<string, User> | null = null; // loaded once per tick, only if something is worth sending
   for (const s of streams.values()) {
     for (const e of await s.drain(windowMs)) {
       const { title, detail } = describe(e);
-      let notify = s.wallet.alerts && settings.channels.push && shouldNotify(e, settings);
+      // notable: passes the site's filters (what members get, minus wallets they muted).
+      // notify: what the owner gets (their per-wallet switch and push channel on top).
+      let notable = shouldNotify(e, settings);
       const key = cooldownKey(e);
-      if (notify && key) {
-        if (Date.now() - (cooldowns.get(key) ?? 0) < ORDER_COOLDOWN_MS) notify = false;
+      if (notable && key) {
+        if (Date.now() - (cooldowns.get(key) ?? 0) < ORDER_COOLDOWN_MS) notable = false;
         else cooldowns.set(key, Date.now());
       }
-      log(`${notify ? "ALERT" : "skip "} ${s.wallet.name} · ${EVENT_LABEL[e.type]} · ${title} · ${detail}`);
-      if (!notify || DRY) continue;
+      const notify = notable && s.wallet.alerts && settings.channels.push;
+      log(`${notable ? "ALERT" : "skip "} ${s.wallet.name} · ${EVENT_LABEL[e.type]} · ${title} · ${detail}`);
+      if (!notable || DRY) continue;
       try {
-        const r = await sendPush({
-          title: `${s.wallet.name}: ${title}`,
-          body: detail,
-          tag: `${e.address}:${e.coin}`,
-          url: `/wallets/${e.address}`,
-        });
+        users ??= new Map((await listUsers()).map((u) => [u.username, u]));
+        const who = users;
+        const r = await sendPush(
+          {
+            title: `${s.wallet.name}: ${title}`,
+            body: detail,
+            tag: `${e.address}:${e.coin}`,
+            url: `/wallets/${e.address}`,
+          },
+          (sub) => wantsAlert(sub, who, { address: e.address, notify, notable }),
+        );
         log(`  → pushed to ${r.sent} device(s)${r.failed ? `, ${r.failed} failed` : ""}`);
       } catch (err) {
         log("  → push failed:", (err as Error).message);

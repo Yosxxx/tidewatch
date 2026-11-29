@@ -44,7 +44,7 @@ app/
   signup/page.tsx         Sign up ┘ header (nav.tsx) has Log in / Sign up, or "Hello, <name>" + Log out
   manifest.ts             PWA manifest
   api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
-                          candles, fills, push/subscribe (POST/DELETE), push/test, auth/login, auth/signup, auth/logout
+                          candles, fills, push/subscribe (POST/DELETE), push/test, me/muted (PUT), auth/login, auth/signup, auth/logout
 components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
                           useUsername + visitor pop-up prefs
 lib/
@@ -89,10 +89,13 @@ data/                     runtime JSON (git-ignored); seeded with three example 
   HttpOnly, SameSite=Lax, Secure in prod). Each check re-reads the user, so a changed password or removed user is
   signed out. 5 bad attempts/IP → 15-min lock (in memory, per instance). **Every write route starts with
   `const denied = await requireOwner(); if (denied) return denied;`** — hiding buttons via `useOwner()` /
-  `isOwner()` is cosmetic. GET routes stay public. Push is owner-only.
+  `isOwner()` is cosmetic. GET routes stay public. Push works for any signed-in user (`requireUser()`).
 - **Push**: the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
   buffers fills/orders, flushes after 15s quiet or 60s max, keeps only orders still resting (checked via REST),
-  then sends Web Push to every subscription in `data/subscriptions.json`.
+  then sends Web Push per device (`wantsAlert` in lib/push.ts): each subscription stores the `username` that
+  turned it on; owners (and old subscriptions without one) get `notify`, members get `notable` minus their
+  `muted` wallets (saved on the user via `PUT /api/me/muted`), deleted accounts get nothing. Send test only
+  reaches the caller's own devices.
 - **Charts**: `/api/candles` (`candleSnapshot`, ~400 bars) and `/api/fills` (wallet's fills on one coin) feed
   `components/position-chart.tsx`.
 

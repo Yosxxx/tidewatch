@@ -50,7 +50,7 @@ export async function createSessionToken(user: User): Promise<string> {
     .sign(key);
 }
 
-export type Session = { username: string; role: Role };
+export type Session = { username: string; role: Role; muted: string[] };
 
 async function verifySessionToken(token: string | undefined): Promise<Session | null> {
   const key = secretKey();
@@ -60,7 +60,7 @@ async function verifySessionToken(token: string | undefined): Promise<Session | 
     if (typeof payload.sub !== "string") return null;
     const user = await getUser(payload.sub);
     if (!user || payload.pv !== fingerprint(user)) return null; // removed, or password changed
-    return { username: user.username, role: user.role };
+    return { username: user.username, role: user.role, muted: user.muted ?? [] };
   } catch {
     return null; // bad signature, expired, malformed
   }
@@ -83,6 +83,12 @@ export async function requireOwner(): Promise<NextResponse | null> {
   if (session?.role === "owner") return null;
   if (session) return NextResponse.json({ error: "Only the site owner can do this." }, { status: 403 });
   return NextResponse.json({ error: "Log in to do this." }, { status: 401 });
+}
+
+/** Guard for routes any signed-in user may use: the session, or a 401 response for visitors. */
+export async function requireUser(): Promise<Session | NextResponse> {
+  const session = await getSession();
+  return session ?? NextResponse.json({ error: "Log in to do this." }, { status: 401 });
 }
 
 export function sessionCookieOptions(maxAgeSec = SESSION_DAYS * 86_400) {

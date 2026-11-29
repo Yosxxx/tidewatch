@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
  * members are greeted by name and otherwise see what visitors see.
  * This only shows/hides controls — the API routes enforce it independently.
  */
-export type Account = { username: string; role: "owner" | "member" };
+export type Account = { username: string; role: "owner" | "member"; muted: string[] };
 const AccountCtx = createContext<Account | null>(null);
 
 export function OwnerProvider({ account, children }: { account: Account | null; children: ReactNode }) {
@@ -42,10 +42,23 @@ function readPrefs(): VisitorPrefs {
   }
 }
 
-/** A visitor's own pop-up switch and muted wallets. Never sent to the server. */
+/**
+ * The viewer's own pop-up switch and muted wallets, kept in this browser.
+ * Signed-in users' muted wallets are also saved to their account (so push follows them);
+ * the account's list wins when the page loads.
+ */
 export function useVisitorPrefs() {
+  const account = useContext(AccountCtx);
   const [prefs, setPrefs] = useState<VisitorPrefs>(DEFAULT_PREFS);
+  const serverMuted = account ? JSON.stringify(account.muted) : null;
   useEffect(() => {
+    if (serverMuted !== null) {
+      const cur = readPrefs();
+      if (JSON.stringify(cur.muted) !== serverMuted) {
+        localStorage.setItem(LS_VISITOR, JSON.stringify({ ...cur, muted: JSON.parse(serverMuted) }));
+        window.dispatchEvent(new Event(EVENT));
+      }
+    }
     setPrefs(readPrefs());
     const sync = () => setPrefs(readPrefs());
     window.addEventListener(EVENT, sync);
@@ -54,7 +67,7 @@ export function useVisitorPrefs() {
       window.removeEventListener(EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [serverMuted]);
   const save = useCallback((next: VisitorPrefs) => {
     localStorage.setItem(LS_VISITOR, JSON.stringify(next));
     setPrefs(next);
@@ -66,8 +79,11 @@ export function useVisitorPrefs() {
       const cur = readPrefs();
       const muted = cur.muted.includes(address) ? cur.muted.filter((a) => a !== address) : [...cur.muted, address];
       save({ ...cur, muted });
+      if (account) {
+        fetch("/api/me/muted", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ muted }) }).catch(() => {});
+      }
     },
-    [save],
+    [save, account],
   );
   return { prefs, setPopups, toggleMute };
 }

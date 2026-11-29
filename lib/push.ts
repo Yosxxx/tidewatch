@@ -1,5 +1,5 @@
 import { sendNotification, setVapidDetails } from "web-push";
-import { listSubscriptions, removeSubscription } from "./store";
+import { listSubscriptions, removeSubscription, type StoredSubscription, type User } from "./store";
 
 export type PushPayload = {
   title: string;
@@ -19,10 +19,31 @@ export function pushConfigured(): boolean {
   return (configured = true);
 }
 
-/** Send to every subscribed device. Expired subscriptions (404/410) are removed. */
-export async function sendPush(payload: PushPayload): Promise<{ sent: number; failed: number }> {
+/**
+ * Whether a device should get an alert about a wallet's event.
+ * - Owner devices (and old ones saved before accounts): the owner's settings, i.e. `notify`.
+ * - Member devices: everything the site shows (`notable`) except wallets that member muted.
+ * - Devices of deleted accounts: nothing.
+ */
+export function wantsAlert(
+  sub: StoredSubscription,
+  users: Map<string, User>,
+  e: { address: string; notify: boolean; notable: boolean },
+): boolean {
+  if (!sub.username) return e.notify;
+  const user = users.get(sub.username);
+  if (!user) return false;
+  if (user.role === "owner") return e.notify;
+  return e.notable && !(user.muted ?? []).includes(e.address);
+}
+
+/** Send to subscribed devices (all of them, or those `to` picks). Expired subscriptions (404/410) are removed. */
+export async function sendPush(
+  payload: PushPayload,
+  to: (sub: StoredSubscription) => boolean = () => true,
+): Promise<{ sent: number; failed: number }> {
   if (!pushConfigured()) throw new Error("Push is not configured: set the VAPID keys in .env.local (npm run vapid).");
-  const subs = await listSubscriptions();
+  const subs = (await listSubscriptions()).filter(to);
   let sent = 0;
   let failed = 0;
   await Promise.all(

@@ -190,14 +190,17 @@ export async function saveSettings(input: Partial<Settings>): Promise<Settings> 
 }
 
 // ---------- Push subscriptions ----------
-export async function listSubscriptions(): Promise<PushSubscription[]> {
-  return readDoc<PushSubscription[]>("subscriptions", []);
+/** A device that turned on push. `username` is the account that did it (missing on old ones = the owner's). */
+export type StoredSubscription = PushSubscription & { username?: string };
+
+export async function listSubscriptions(): Promise<StoredSubscription[]> {
+  return readDoc<StoredSubscription[]>("subscriptions", []);
 }
 
-export async function saveSubscription(sub: PushSubscription) {
+export async function saveSubscription(sub: PushSubscription, username: string) {
   if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) throw new StoreError("Invalid push subscription.");
   const subs = (await listSubscriptions()).filter((s) => s.endpoint !== sub.endpoint);
-  await writeDoc("subscriptions", [...subs, { endpoint: sub.endpoint, keys: sub.keys }]);
+  await writeDoc("subscriptions", [...subs, { endpoint: sub.endpoint, keys: sub.keys, username }]);
 }
 
 export async function removeSubscription(endpoint: string) {
@@ -209,7 +212,13 @@ export async function removeSubscription(endpoint: string) {
 // owner: can edit wallets/settings and use push (made with `npm run user`).
 // member: signed up on the site; greeted by name, otherwise read-only like a visitor.
 export type Role = "owner" | "member";
-export type User = { username: string; passwordHash: string; createdAt: number; role: Role };
+export type User = {
+  username: string;
+  passwordHash: string;
+  createdAt: number;
+  role: Role;
+  muted?: string[]; // members: wallet addresses they don't want alerts for (pop-ups and push)
+};
 
 // Users saved before roles existed were all made by the site owner.
 const withRole = (u: Omit<User, "role"> & { role?: Role }): User => ({ ...u, role: u.role ?? "owner" });
@@ -253,6 +262,17 @@ export async function setRole(username: string, role: Role): Promise<User> {
   const user = await getUser(username);
   if (!user) throw new StoreError("User not found.", 404);
   return saveUser(user.username, user.passwordHash, role);
+}
+
+/** A member's muted wallets (applies to their pop-ups and push). Only tracked wallet addresses are kept. */
+export async function setMuted(username: string, muted: unknown): Promise<string[]> {
+  const user = await getUser(username);
+  if (!user) throw new StoreError("User not found.", 404);
+  const tracked = new Set((await listWallets()).map((w) => w.address));
+  const list = Array.isArray(muted) ? [...new Set(muted.map((a) => String(a).toLowerCase()).filter((a) => tracked.has(a)))] : [];
+  const users = await listUsers();
+  await writeDoc("users", users.map((u) => (u.username === user.username ? { ...u, muted: list } : u)));
+  return list;
 }
 
 export async function removeUser(username: string) {
