@@ -19,6 +19,7 @@ import { liqDistance } from "@/lib/metrics";
 import type { FillPoint, Position } from "@/lib/types";
 import { CoinIcon } from "./coin-icon";
 import { cn } from "./ui";
+import { lockPageScroll } from "./scroll-lock";
 
 const INTERVALS: { key: CandleInterval; label: string; ms: number }[] = [
   { key: "15m", label: "15m", ms: 15 * 60_000 },
@@ -197,15 +198,12 @@ export function PositionChartSheet({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // Freeze the page behind (iOS-safe); separate effect so a new onClose doesn't unlock/relock.
+  useEffect(() => lockPageScroll(), []);
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-black/60" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex touch-none items-end overscroll-none bg-black/60" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -273,9 +271,10 @@ function Chart({
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: stepMs < 86_400_000, secondsVisible: false },
       crosshair: { mode: CrosshairMode.Normal },
-      // Pinch zooms the chart; horizontal drags pan it; vertical swipes are left to the page/sheet to scroll.
+      // The chart owns every touch on it: drag sideways to pan time, up/down to move the price, pinch to zoom,
+      // drag the price axis to stretch it. (Swipe outside the chart to scroll the sheet.)
       handleScale: { pinch: true, mouseWheel: true, axisPressedMouseMove: true },
-      handleScroll: { horzTouchDrag: true, vertTouchDrag: false, mouseWheel: true, pressedMouseMove: true },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: true, mouseWheel: true, pressedMouseMove: true },
     });
     // Phones: keep two-finger pinches on the chart instead of zooming the whole page.
     // (touch-action on the element handles most browsers; iOS Safari also needs its gesture events cancelled.)
@@ -347,6 +346,6 @@ function Chart({
     };
   }, [candles, fills, p, stepMs, shortLabels]);
 
-  return <div ref={ref} className="absolute inset-0 touch-pan-y" />;
+  return <div ref={ref} className="absolute inset-0 touch-none" />;
 }
 
