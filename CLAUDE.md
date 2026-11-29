@@ -44,7 +44,7 @@ app/
   login/page.tsx          Log in  ┐ both → AuthForm in components/login-form.tsx (noindex);
   signup/page.tsx         Sign up ┘ header (nav.tsx) has Log in / Sign up, or "Hello, <name>" + Log out
   manifest.ts             PWA manifest
-  api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
+  api/                    wallets (GET/POST, PUT = reorder), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
                           candles, fills, push/subscribe (POST/DELETE), push/test, me/muted (PUT), cron/check (GET, CRON_SECRET), auth/login, auth/signup, auth/logout
 components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
                           useUsername + visitor pop-up prefs; price-track.tsx = entry/mark/liquidation bar

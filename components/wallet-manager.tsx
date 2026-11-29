@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { ChevronRight, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, GripVertical, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { hasCustomName, shortAddress, signedUsd, usd, walletLabel } from "@/lib/format";
 import { MAX_WALLETS, WALLET_COLORS, type Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
@@ -33,15 +33,62 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
   const [dialog, setDialog] = useState<Dialog>(openAdd && owner ? { kind: "add" } : null);
   const [menu, setMenu] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
+  // Custom order (owners): a local copy while dragging / saving; the server's order wins after refresh.
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [grabbed, setGrabbed] = useState<string | null>(null); // only the grip handle starts a drag
+  useEffect(() => setOrder(null), [rows]);
+  const ordered = useMemo(() => {
+    if (!order) return rows;
+    const by = new Map(rows.map((r) => [r.wallet.address, r]));
+    return order.map((a) => by.get(a)).filter((r): r is WalletRow => !!r);
+  }, [rows, order]);
+  const canReorder = owner && filter === "all" && !query.trim() && rows.length > 1;
+
+  async function saveOrder(next: string[]) {
+    if (next.join() === rows.map((r) => r.wallet.address).join()) return setOrder(null);
+    setOrder(next);
+    const res = await fetch("/api/wallets", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order: next }),
+    });
+    if (!res.ok) {
+      message("Couldn't save the new order", "error");
+      setOrder(null);
+    }
+    router.refresh();
+  }
+
+  /** Move one wallet up (-1) or down (+1); used by the phone menu. */
+  function move(address: string, by: -1 | 1) {
+    const list = ordered.map((r) => r.wallet.address);
+    const i = list.indexOf(address);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveOrder(list);
+  }
+
+  /** While dragging over another row, slot the dragged wallet into its place (live preview). */
+  function dragOver(target: string) {
+    if (!dragging || dragging === target) return;
+    const list = (order ?? rows.map((r) => r.wallet.address)).filter((a) => a !== dragging);
+    const at = list.indexOf(target);
+    const from = ordered.findIndex((r) => r.wallet.address === dragging);
+    const to = ordered.findIndex((r) => r.wallet.address === target);
+    list.splice(from < to ? at + 1 : at, 0, dragging);
+    setOrder(list);
+  }
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter(
+    return ordered.filter(
       (r) =>
         (filter === "all" || r.risky) &&
         (!q || walletLabel(r.wallet).toLowerCase().includes(q) || r.wallet.address.includes(q)),
     );
-  }, [rows, query, filter]);
+  }, [ordered, query, filter]);
 
   const full = rows.length >= MAX_WALLETS;
   const nextColor = WALLET_COLORS[rows.length % WALLET_COLORS.length];
@@ -135,14 +182,41 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
             {rows.length === 0 ? "No wallets yet — add one to get started." : "No wallets match."}
           </div>
         )}
-        {shown.map((r) => {
+        {shown.map((r, idx) => {
           const w = r.wallet;
           const alerts = pending[w.address] ?? w.alerts;
           return (
             <div
               key={w.address}
-              className="relative grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-line px-4 py-4 transition-colors last:border-0 hover:bg-white/[0.025] md:grid-cols-[minmax(0,2.4fr)_0.7fr_1fr_1fr_1fr_1.2fr_1fr_84px] md:gap-4 md:px-8"
+              draggable={canReorder && grabbed === w.address}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                setDragging(w.address);
+              }}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                dragOver(w.address);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setGrabbed(null);
+                if (order) saveOrder(order);
+              }}
+              className={cn(dragging === w.address && "opacity-50", "relative grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-line px-4 py-4 transition-colors last:border-0 hover:bg-white/[0.025] md:grid-cols-[minmax(0,2.4fr)_0.7fr_1fr_1fr_1fr_1.2fr_1fr_84px] md:gap-4 md:px-8")}
             >
+              <div className="flex min-w-0 items-center gap-2">
+              {canReorder && (
+                <span
+                  aria-hidden
+                  title="Drag to reorder"
+                  onMouseDown={() => setGrabbed(w.address)}
+                  onMouseUp={() => setGrabbed(null)}
+                  className="-ml-3 hidden cursor-grab items-center rounded-md px-1 py-2 text-fg-3 hover:bg-muted hover:text-fg-2 active:cursor-grabbing md:flex"
+                >
+                  <GripVertical className="size-4" />
+                </span>
+              )}
               <Link href={`/wallets/${w.address}`} className="flex min-w-0 items-center gap-3">
                 <WalletAvatar color={w.color} address={w.address} size={40} />
                 <div className="min-w-0">
@@ -153,6 +227,7 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                   {hasCustomName(w) && <div className="num text-xs text-fg-3">{shortAddress(w.address)}</div>}
                 </div>
               </Link>
+              </div>
               <span className="num hidden text-right text-sm md:block">{r.positions}</span>
               <div className="num text-right text-sm md:contents">
                 <span className="block md:text-right">{r.error ? "—" : usd(r.notional)}</span>
@@ -202,6 +277,16 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
               {owner && menu === w.address && (
                 <div className="absolute right-4 top-[62px] z-20 w-52 rounded-[10px] border border-line bg-card p-1 shadow-2xl md:hidden">
                   <Link href={`/wallets/${w.address}`} className="block rounded-md px-2.5 py-2 text-sm hover:bg-muted">View positions</Link>
+                  {canReorder && idx > 0 && (
+                    <button type="button" className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(null); move(w.address, -1); }}>
+                      Move up
+                    </button>
+                  )}
+                  {canReorder && idx < shown.length - 1 && (
+                    <button type="button" className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(null); move(w.address, 1); }}>
+                      Move down
+                    </button>
+                  )}
                   <button type="button" className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(null); setDialog({ kind: "edit", row: r }); }}>
                     Edit wallet
                   </button>
