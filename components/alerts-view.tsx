@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityItem } from "@/lib/data";
 import { settingFor } from "@/lib/events";
-import { dayKey, localDate, localDayKey, localZone, utcDate } from "@/lib/format";
+import { dayKey, localDate, localDayKey, localZone, shortAddress, utcDate } from "@/lib/format";
 import type { Settings, Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { EventItem } from "./event-item";
@@ -178,7 +178,7 @@ export function AlertsView({
                   <Row
                     key={w.address}
                     title={w.name}
-                    sub={`${w.address.slice(0, 6)}…${w.address.slice(-4)}`}
+                    sub={shortAddress(w.address)}
                     checked={!prefs.muted.includes(w.address)}
                     onChange={() => toggleMute(w.address)}
                   />

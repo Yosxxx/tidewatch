@@ -38,8 +38,9 @@ export function pct(fraction: number, decimals = 1, signed = true): string {
   return (fraction >= 0 ? "+" : MINUS) + v;
 }
 
+/** "0x469e9…f58a5": 0x + first 5 and last 5 characters, for narrow spaces. */
 export function shortAddress(a: string): string {
-  return a.slice(0, 6) + "…" + a.slice(-4);
+  return a.slice(0, 7) + "…" + a.slice(-5);
 }
 
 /** "BTC" for main-market coins, "META" for "xyz:META". */

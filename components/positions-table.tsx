@@ -2,32 +2,16 @@
 
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { coinLabel, pct, price, signedUsd, size, usd } from "@/lib/format";
+import { coinLabel, pct, signedUsd, size, usd } from "@/lib/format";
 import { liqDistance, RISK_DISTANCE } from "@/lib/metrics";
 import type { Position } from "@/lib/types";
 import { CoinIcon } from "./coin-icon";
 import { PositionChartPanel, PositionChartSheet } from "./position-chart";
+import { PriceTrack, PriceTrackLegend } from "./price-track";
 import { Card, cn, SidePill } from "./ui";
 
-// Desktop column widths (match the v2 Figma table)
-const COLS = "grid-cols-[minmax(140px,1.6fr)_84px_minmax(72px,1fr)_minmax(72px,1fr)_minmax(80px,1fr)_minmax(80px,1fr)_minmax(100px,1.2fr)_minmax(100px,1.2fr)_16px]";
-
-function Liq({ p }: { p: Position }) {
-  const d = liqDistance(p);
-  if (d === null)
-    return (
-      <div className="flex flex-col items-end gap-0.5">
-        <span className="num text-[15px] text-fg-3">None</span>
-        <span className="text-xs text-fg-3">Covered by margin</span>
-      </div>
-    );
-  return (
-    <div className="flex flex-col items-end gap-0.5">
-      <span className="num text-[15px]">{price(p.liquidationPx!)}</span>
-      <span className={cn("text-xs", d < RISK_DISTANCE ? "text-warn" : "text-fg-3")}>{pct(d, 1, false)} away</span>
-    </div>
-  );
-}
+// Desktop column widths: the price track (entry · mark · liquidation) gets the widest column.
+const COLS = "grid-cols-[minmax(140px,1.4fr)_84px_minmax(72px,0.9fr)_minmax(80px,0.9fr)_minmax(280px,3.2fr)_minmax(100px,1.1fr)_16px]";
 
 /**
  * Positions as a table (desktop) or cards (phones).
@@ -48,9 +32,10 @@ export function PositionsTable({ positions, address, walletName }: { positions: 
           <span>Side</span>
           <span className="text-right">Size</span>
           <span className="text-right">Value</span>
-          <span className="text-right">Entry</span>
-          <span className="text-right">Mark</span>
-          <span className="text-right">Liquidation</span>
+          <span className="flex items-center gap-4 px-2">
+            Price
+            <PriceTrackLegend />
+          </span>
           <span className="text-right">Unrealized PnL</span>
           <span />
         </div>
@@ -85,9 +70,9 @@ export function PositionsTable({ positions, address, walletName }: { positions: 
                 </span>
                 <span className="num text-right text-[15px]">{size(p.size)}</span>
                 <span className="num text-right text-[15px]">{usd(p.value)}</span>
-                <span className="num text-right text-[15px] text-fg-2">{price(p.entryPx)}</span>
-                <span className="num text-right text-[15px]">{price(p.markPx)}</span>
-                <Liq p={p} />
+                <span className="px-2">
+                  <PriceTrack p={p} />
+                </span>
                 <span className="flex flex-col items-end gap-0.5">
                   <span className={cn("num text-[15px]", tone)}>{signedUsd(p.unrealizedPnl)}</span>
                   <span className={cn("text-xs", tone)}>{pct(p.roe)} ROE</span>
@@ -130,17 +115,9 @@ export function PositionsTable({ positions, address, walletName }: { positions: 
                     <span className={cn("text-xs", tone)}>{pct(p.roe)} ROE</span>
                   </span>
                 </span>
-                <span className="grid w-full grid-cols-3 gap-2">
-                  {[
-                    ["Entry", price(p.entryPx)],
-                    ["Mark", price(p.markPx)],
-                    ["Liquidation", p.liquidationPx ? price(p.liquidationPx) : "None"],
-                  ].map(([l, v]) => (
-                    <span key={l} className="flex flex-col gap-0.5">
-                      <span className="text-xs text-fg-3">{l}</span>
-                      <span className="num text-[13px]">{v}</span>
-                    </span>
-                  ))}
+                <span className="flex w-full flex-col gap-2 px-1">
+                  <PriceTrack p={p} compact />
+                  <PriceTrackLegend />
                 </span>
                 <span className="flex w-full items-center justify-between border-t border-line-subtle pt-3">
                   <span className={cn("text-xs", d !== null && d < RISK_DISTANCE ? "text-warn" : "text-fg-3")}>
