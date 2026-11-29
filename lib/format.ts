@@ -38,7 +38,7 @@ export function pct(fraction: number, decimals = 1, signed = true): string {
   return (fraction >= 0 ? "+" : MINUS) + v;
 }
 
-/** A wallet's display name: its custom name, or "0x469e9…f58a5" when it has none. */
+/** A wallet's display name: its custom name, or "0x469…f58a5" when it has none (plain text; UI uses <WalletName>). */
 export function walletLabel(w: { name?: string; address: string }): string {
   return w.name?.trim() || shortAddress(w.address);
 }
@@ -48,9 +48,9 @@ export function hasCustomName(w: { name?: string }): boolean {
   return !!w.name?.trim();
 }
 
-/** "0x469e9…f58a5": 0x + first 5 and last 5 characters, for narrow spaces. */
+/** "0x469…f58a5": 0x + first 3, then the last 5 characters (the ending is what people remember). */
 export function shortAddress(a: string): string {
-  return a.slice(0, 7) + "…" + a.slice(-5);
+  return a.slice(0, 5) + "…" + a.slice(-5);
 }
 
 /** "BTC" for main-market coins, "META" for "xyz:META". */

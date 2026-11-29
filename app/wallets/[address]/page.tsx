@@ -10,6 +10,7 @@ import { CopyAddress, WalletActions } from "@/components/wallet-actions";
 import { isOwner } from "@/lib/auth";
 import { getActivity, getSnapshot } from "@/lib/data";
 import { pct, signedUsd, usd, walletLabel } from "@/lib/format";
+import { WalletName } from "@/components/address";
 import { accountPnl, RISK_DISTANCE, walletStats } from "@/lib/metrics";
 import { listWallets } from "@/lib/store";
 
@@ -45,7 +46,7 @@ export default async function WalletPage({ params }: Props) {
           <ChevronLeft className="size-4" /> All wallets
         </Link>
         <span className="hidden text-fg-3 md:inline">/</span>
-        <span className="hidden md:inline">{walletLabel(wallet)}</span>
+        <WalletName name={wallet.name} address={wallet.address} className="hidden md:inline" />
       </nav>
 
       <section className="flex items-center gap-4 py-6 md:justify-between md:gap-6 md:pb-10 md:pt-8">
@@ -58,7 +59,7 @@ export default async function WalletPage({ params }: Props) {
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[28px] font-medium leading-9 tracking-[-0.02em] md:text-[40px] md:leading-[48px] md:tracking-[-0.025em]">{walletLabel(wallet)}</h1>
+              <h1 className="text-[28px] font-medium leading-9 tracking-[-0.02em] md:text-[40px] md:leading-[48px] md:tracking-[-0.025em]"><WalletName name={wallet.name} address={wallet.address} /></h1>
               {risky && <Tag tone="warn" className="px-2.5 py-1 text-xs">At risk · {pct(st.minLiqDistance!, 1, false)} to liquidation</Tag>}
             </div>
             <CopyAddress address={wallet.address} />

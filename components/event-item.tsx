@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WalletName } from "./address";
 import { ArrowDownRight, ArrowUpRight, Check, Clock, Plus, Repeat, Target, X } from "lucide-react";
 import type { ActivityItem } from "@/lib/data";
 import { describe } from "@/lib/events";
@@ -71,7 +72,7 @@ export function EventItem({
   const when = time === "clock" ? <LocalTime ms={event.time} /> : timeAgo(event.time);
   const who = (
     <span className={cn("shrink-0 whitespace-nowrap text-xs", tone.label === "text-fg-2" ? "text-fg-2" : tone.label)}>
-      {event.walletName} · {LABEL[event.type]}
+      <WalletName name={event.walletName} address={event.address} tone="inherit" /> · {LABEL[event.type]}
     </span>
   );
   const mobile = stacked ? "" : "md:hidden";

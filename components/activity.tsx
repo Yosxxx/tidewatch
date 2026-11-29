@@ -6,6 +6,7 @@ import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import type { ActivityItem } from "@/lib/data";
 import { cooldownKey, ORDER_COOLDOWN_MS, pushMessage } from "@/lib/events";
 import { timeAgo } from "@/lib/format";
+import { WalletName } from "./address";
 import type { Settings } from "@/lib/types";
 import { currentVisitorPrefs, useOwner, useVisitorPrefs } from "./owner";
 import { cn } from "./ui";
@@ -248,12 +249,12 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate text-[13px] font-semibold">
             {title}
-            <span className="font-normal text-fg-2 md:hidden"> · {wallet}</span>
+            <span className="font-normal text-fg-2 md:hidden"> · <WalletName name={wallet} address={e.address} /></span>
           </span>
           <span className="shrink-0 text-[11px] text-fg-3">{timeAgo(e.time)}</span>
         </div>
         <div className="hidden truncate text-xs text-fg-2 md:block">
-          <span className="text-fg">{wallet}</span> · {line}
+          <WalletName name={wallet} address={e.address} className="text-fg" /> · {line}
         </div>
       </div>
       {close}

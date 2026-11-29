@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, GripVertical, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { hasCustomName, shortAddress, signedUsd, usd, walletLabel } from "@/lib/format";
+import { hasCustomName, signedUsd, usd, walletLabel } from "@/lib/format";
+import { ShortAddress, WalletName } from "./address";
 import { MAX_WALLETS, WALLET_COLORS, type Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { LocalTime } from "./local-time";
@@ -221,10 +222,10 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 <WalletAvatar color={w.color} address={w.address} size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-[15px] font-semibold">{walletLabel(w)}</span>
+                    <WalletName name={w.name} address={w.address} className="truncate text-[15px] font-semibold" />
                     {r.risky && <Tag tone="warn">At risk</Tag>}
                   </div>
-                  {hasCustomName(w) && <div className="num text-xs text-fg-3">{shortAddress(w.address)}</div>}
+                  {hasCustomName(w) && <div className="text-xs"><ShortAddress address={w.address} /></div>}
                 </div>
               </Link>
               </div>
