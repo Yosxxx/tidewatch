@@ -12,7 +12,8 @@
     "vapid": "node scripts/vapid.mjs",
     "icons": "node scripts/gen-icons.mjs",
     "user": "tsx scripts/user.ts",
-    "db:import": "tsx scripts/user.ts import"
+    "db:import": "tsx scripts/user.ts import",
+    "poll": "tsx scripts/poll.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

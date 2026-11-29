@@ -23,7 +23,7 @@ const SEED_WALLETS: Wallet[] = [
   { address: "0x3ff54fd26855db3758d0b5ae7aed47440c47f705", name: "Whale 03", color: "teal", alerts: true, addedAt: Date.UTC(2026, 10, 27) },
 ];
 
-export type DocKey = "wallets" | "settings" | "subscriptions" | "users";
+export type DocKey = "wallets" | "settings" | "subscriptions" | "users" | "poller";
 
 // ---------- Postgres backend ----------
 let sqlClient: NeonQueryFunction<false, false> | null = null;

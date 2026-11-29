@@ -44,13 +44,18 @@ but only **owners** can change anything:
 
 ## Push notifications
 
-Push needs a key pair and the **watcher**, a small always-on process that follows each wallet
-over Hyperliquid's WebSocket and sends the notifications.
+Push needs a key pair (`npm run vapid >> .env.local`) and something that checks the whales while the site is closed.
+Pick **one** of these (running both sends every alert twice):
+
+**A. Once a minute on Vercel (free, no server).** Set `CRON_SECRET` (any long random string) on Vercel, then create a
+free job at [cron-job.org](https://cron-job.org) that calls `https://<your-site>/api/cron/check` every minute with the
+header `Authorization: Bearer <CRON_SECRET>`. Alerts arrive about 1–2 minutes after the trade.
+Try it by hand with `npm run poll` (or `npm run poll -- --dry` to only print).
+
+**B. The WebSocket watcher (~15–60 s alerts, needs an always-on host).**
 
 ```bash
-npm run vapid >> .env.local  # once: generates the VAPID keys (">>" appends, keeping the rest)
-npm run dev                  # in one terminal
-npm run watcher              # in another (or: npm run watcher -- --dry to only print alerts)
+npm run watcher              # or: npm run watcher -- --dry to only print alerts
 ```
 
 Then log in (owner or member), open **Alerts → Turn on push alerts** and press **Send test** (it only pings your own devices).

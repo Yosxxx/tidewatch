@@ -12,7 +12,8 @@ open, close or resize a position, or place limit orders. Desktop is a website; o
 npm run dev          # http://localhost:3000
 npm run build        # production build (also type-checks route files)
 npm run typecheck    # tsc --noEmit — run after every change
-npm run watcher      # long-running push sender; `npm run watcher -- --dry` only prints alerts
+npm run watcher      # long-running push sender (WebSocket); `npm run watcher -- --dry` only prints alerts
+npm run poll         # one once-a-minute check by hand (what /api/cron/check runs); `-- --dry` prints only
 npm run vapid        # print a VAPID key pair for .env.local
 npm run icons        # regenerate public/icons/*.png from scripts/gen-icons.mjs
 npm run user -- add <name>   # create an owner / change anyone's password (also writes JWT_SECRET if missing)
@@ -44,7 +45,7 @@ app/
   signup/page.tsx         Sign up ┘ header (nav.tsx) has Log in / Sign up, or "Hello, <name>" + Log out
   manifest.ts             PWA manifest
   api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
-                          candles, fills, push/subscribe (POST/DELETE), push/test, me/muted (PUT), auth/login, auth/signup, auth/logout
+                          candles, fills, push/subscribe (POST/DELETE), push/test, me/muted (PUT), cron/check (GET, CRON_SECRET), auth/login, auth/signup, auth/logout
 components/               client + server UI (see "UI conventions"); owner.tsx = OwnerProvider/useOwner/
                           useUsername + visitor pop-up prefs
 lib/
@@ -53,7 +54,10 @@ lib/
   data.ts                 server-only aggregation: getSnapshot(s), getActivity
   store.ts                the only storage layer: JSON docs (wallets, settings, subscriptions, users) in Neon
                           Postgres table `tidewatch_docs` when DATABASE_URL is set, else files in data/
-  push.ts                 Web Push sender (VAPID from env)
+  push.ts                 Web Push sender (VAPID from env) + wantsAlert (which device gets which event)
+  alerts.ts               deliverEvents: filters, cooldowns, per-device push — shared by watcher and poller
+  poller.ts               runPoll: once-a-minute check (userFillsByTime since a cursor + new resting orders),
+                          state in the store doc `poller`
   auth.ts                 server-only: credentials check, JWT session (jose), getSession/isOwner/requireOwner
   password.ts             scrypt hash/verify (no Next imports, shared with scripts/user.ts)
   metrics.ts, format.ts, types.ts, http.ts
@@ -90,7 +94,12 @@ data/                     runtime JSON (git-ignored); seeded with three example 
   signed out. 5 bad attempts/IP → 15-min lock (in memory, per instance). **Every write route starts with
   `const denied = await requireOwner(); if (denied) return denied;`** — hiding buttons via `useOwner()` /
   `isOwner()` is cosmetic. GET routes stay public. Push works for any signed-in user (`requireUser()`).
-- **Push**: the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
+- **Push, two ways (run one, not both, or alerts arrive twice)**:
+  - **Polling (production)**: cron-job.org calls `GET /api/cron/check` every minute with
+    `Authorization: Bearer $CRON_SECRET`. `runPoll` fetches fills since each wallet's cursor (uncached, not via
+    `info()`), holds a burst until 20s quiet / 100s old, diffs resting order ids, then `deliverEvents`. First sight
+    of a wallet only seeds state. Alerts arrive ~1–2 min after the trade; no always-on host needed.
+  - **WebSocket watcher** (`npm run watcher`, needs an always-on host): the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
   buffers fills/orders, flushes after 15s quiet or 60s max, keeps only orders still resting (checked via REST),
   then sends Web Push per device (`wantsAlert` in lib/push.ts): each subscription stores the `username` that
   turned it on; owners (and old subscriptions without one) get `notify`, members get `notable` minus their
