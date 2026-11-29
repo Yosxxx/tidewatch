@@ -105,6 +105,7 @@ export function AlertsView({
 
       <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-8">
         <div className="min-w-0 flex-1">
+          <h2 className="mb-4 mt-4 text-[22px] font-medium tracking-[-0.02em] xl:hidden">Alert history</h2>
           {/* phone: segmented tabs above the list */}
           <div className="mb-6 flex rounded-xl bg-card p-[3px] md:hidden">
             {TABS.filter((t) => !("desktopOnly" in t)).map((t) => (
@@ -170,7 +171,8 @@ export function AlertsView({
           </Card>
         </div>
 
-        <div className="grid w-full shrink-0 items-start gap-5 md:grid-cols-2 xl:sticky xl:top-6 xl:flex xl:w-[380px] xl:flex-col">
+        {/* Settings first on phones and tablets (no scrolling past the history to reach them); beside the feed on wide screens. */}
+        <div className="order-first grid w-full shrink-0 items-start gap-5 md:grid-cols-2 xl:sticky xl:top-6 xl:order-none xl:flex xl:w-[380px] xl:flex-col">
           {!owner ? (
             <>
               <SettingsCard
