@@ -1,3 +1,4 @@
+import { walletLabel } from "./format";
 import { cooldownKey, describe, EVENT_LABEL, ORDER_COOLDOWN_MS, shouldNotify } from "./events";
 import { sendPush, wantsAlert } from "./push";
 import { listUsers, type User } from "./store";
@@ -37,14 +38,14 @@ export async function deliverEvents(
       else cooldowns[key] = Date.now();
     }
     const notify = notable && wallet.alerts && settings.channels.push;
-    const d: Delivery = { wallet: wallet.name, event: EVENT_LABEL[e.type], title: `${title} · ${detail}`, alerted: notable, sent: 0, failed: 0 };
+    const d: Delivery = { wallet: walletLabel(wallet), event: EVENT_LABEL[e.type], title: `${title} · ${detail}`, alerted: notable, sent: 0, failed: 0 };
     out.push(d);
     if (!notable || opts.dry) continue;
     try {
       users ??= opts.users ? await opts.users() : new Map((await listUsers()).map((u) => [u.username, u]));
       const who = users;
       const r = await sendPush(
-        { title: `${wallet.name}: ${title}`, body: detail, tag: `${e.address}:${e.coin}`, url: `/wallets/${e.address}` },
+        { title: `${walletLabel(wallet)}: ${title}`, body: detail, tag: `${e.address}:${e.coin}`, url: `/wallets/${e.address}` },
         (sub) => wantsAlert(sub, who, { address: e.address, notify, notable }),
       );
       d.sent = r.sent;

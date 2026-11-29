@@ -6,7 +6,7 @@ import { EventItem } from "@/components/event-item";
 import { buttonClass, Card, cn, SectionHeading, Summary, Tag, WalletAvatar } from "@/components/ui";
 import { isOwner } from "@/lib/auth";
 import { getActivity, getSnapshots } from "@/lib/data";
-import { coinLabel, shortAddress, signedUsd, timeAgo, usd } from "@/lib/format";
+import { coinLabel, hasCustomName, shortAddress, signedUsd, timeAgo, usd, walletLabel } from "@/lib/format";
 import { RISK_DISTANCE, walletStats } from "@/lib/metrics";
 
 export const dynamic = "force-dynamic";
@@ -120,10 +120,10 @@ export default async function OverviewPage() {
                   <WalletAvatar color={s.wallet.color} address={s.wallet.address} size={44} />
                   <div className="min-w-0 flex-1 md:w-[200px] md:flex-none">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[17px] font-semibold tracking-[-0.01em]">{s.wallet.name}</span>
+                      <span className="truncate text-[17px] font-semibold tracking-[-0.01em]">{walletLabel(s.wallet)}</span>
                       {risky && <Tag tone="warn">At risk</Tag>}
                     </div>
-                    <div className="num hidden text-[13px] text-fg-3 md:block">{shortAddress(s.wallet.address)}</div>
+                    {hasCustomName(s.wallet) && <div className="num hidden text-[13px] text-fg-3 md:block">{shortAddress(s.wallet.address)}</div>}
                     {/* phone: coins + count under the name */}
                     <div className="mt-1 flex items-center gap-1 md:hidden">
                       {ps.slice(0, 4).map((p) => (

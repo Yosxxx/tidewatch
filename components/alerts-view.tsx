@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityItem } from "@/lib/data";
 import { settingFor } from "@/lib/events";
-import { dayKey, localDate, localDayKey, localZone, shortAddress, utcDate } from "@/lib/format";
+import { dayKey, hasCustomName, localDate, localDayKey, localZone, shortAddress, utcDate, walletLabel } from "@/lib/format";
 import type { Settings, Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { EventItem } from "./event-item";
@@ -142,7 +142,7 @@ export function AlertsView({
               >
                 <option value="all">All wallets</option>
                 {wallets.map((w) => (
-                  <option key={w.address} value={w.address}>{w.name}</option>
+                  <option key={w.address} value={w.address}>{walletLabel(w)}</option>
                 ))}
               </select>
             </div>
@@ -188,8 +188,8 @@ export function AlertsView({
                 {wallets.map((w) => (
                   <Row
                     key={w.address}
-                    title={w.name}
-                    sub={shortAddress(w.address)}
+                    title={walletLabel(w)}
+                    sub={hasCustomName(w) ? shortAddress(w.address) : undefined}
                     checked={!prefs.muted.includes(w.address)}
                     onChange={() => toggleMute(w.address)}
                   />

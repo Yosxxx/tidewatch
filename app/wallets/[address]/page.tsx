@@ -9,7 +9,7 @@ import { Card, cn, SectionHeading, Summary, Tag, WalletAvatar } from "@/componen
 import { CopyAddress, WalletActions } from "@/components/wallet-actions";
 import { isOwner } from "@/lib/auth";
 import { getActivity, getSnapshot } from "@/lib/data";
-import { pct, signedUsd, usd } from "@/lib/format";
+import { pct, signedUsd, usd, walletLabel } from "@/lib/format";
 import { accountPnl, RISK_DISTANCE, walletStats } from "@/lib/metrics";
 import { listWallets } from "@/lib/store";
 
@@ -20,7 +20,7 @@ type Props = { params: Promise<{ address: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { address } = await params;
   const w = (await listWallets()).find((x) => x.address === address.toLowerCase());
-  return { title: w?.name ?? "Wallet" };
+  return { title: w ? walletLabel(w) : "Wallet" };
 }
 
 export default async function WalletPage({ params }: Props) {
@@ -45,7 +45,7 @@ export default async function WalletPage({ params }: Props) {
           <ChevronLeft className="size-4" /> All wallets
         </Link>
         <span className="hidden text-fg-3 md:inline">/</span>
-        <span className="hidden md:inline">{wallet.name}</span>
+        <span className="hidden md:inline">{walletLabel(wallet)}</span>
       </nav>
 
       <section className="flex items-center gap-4 py-6 md:justify-between md:gap-6 md:pb-10 md:pt-8">
@@ -58,7 +58,7 @@ export default async function WalletPage({ params }: Props) {
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-[28px] font-medium leading-9 tracking-[-0.02em] md:text-[40px] md:leading-[48px] md:tracking-[-0.025em]">{wallet.name}</h1>
+              <h1 className="text-[28px] font-medium leading-9 tracking-[-0.02em] md:text-[40px] md:leading-[48px] md:tracking-[-0.025em]">{walletLabel(wallet)}</h1>
               {risky && <Tag tone="warn" className="px-2.5 py-1 text-xs">At risk · {pct(st.minLiqDistance!, 1, false)} to liquidation</Tag>}
             </div>
             <CopyAddress address={wallet.address} />
@@ -101,7 +101,7 @@ export default async function WalletPage({ params }: Props) {
       />
 
       <SectionHeading title="Open positions" description="Hyperliquid's main market. Select a position to see it on the chart." />
-      <PositionsTable positions={core.positions} address={wallet.address} walletName={wallet.name} />
+      <PositionsTable positions={core.positions} address={wallet.address} walletName={walletLabel(wallet)} />
 
       {snap.builders.map((b) => {
         const pnl = accountPnl(b.positions);
@@ -127,7 +127,7 @@ export default async function WalletPage({ params }: Props) {
                 </div>
               ))}
             </div>
-            <PositionsTable positions={b.positions} address={wallet.address} walletName={wallet.name} />
+            <PositionsTable positions={b.positions} address={wallet.address} walletName={walletLabel(wallet)} />
           </div>
         );
       })}

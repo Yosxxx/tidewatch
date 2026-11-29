@@ -1,3 +1,4 @@
+import { walletLabel } from "./format";
 import { deliverEvents, pruneCooldowns, type Cooldowns, type Delivery } from "./alerts";
 import { fillsToEvents, ordersToEvents } from "./events";
 import { INFO_URL, type RawFill, type RawOrder } from "./hyperliquid";
@@ -92,7 +93,7 @@ export async function runPoll(opts: { dry?: boolean } = {}): Promise<PollResult>
         try {
           return { w, ...(await checkWallet(w, state.wallets[w.address], windowMs, started)) };
         } catch (err) {
-          errors.push(`${w.name}: ${(err as Error).message}`);
+          errors.push(`${walletLabel(w)}: ${(err as Error).message}`);
           return { w, state: state.wallets[w.address], events: [] as WhaleEvent[] }; // try again next minute
         }
       }),

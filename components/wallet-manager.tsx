@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ChevronRight, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { shortAddress, signedUsd, usd } from "@/lib/format";
+import { hasCustomName, shortAddress, signedUsd, usd, walletLabel } from "@/lib/format";
 import { MAX_WALLETS, WALLET_COLORS, type Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { LocalTime } from "./local-time";
@@ -39,7 +39,7 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
     return rows.filter(
       (r) =>
         (filter === "all" || r.risky) &&
-        (!q || r.wallet.name.toLowerCase().includes(q) || r.wallet.address.includes(q)),
+        (!q || walletLabel(r.wallet).toLowerCase().includes(q) || r.wallet.address.includes(q)),
     );
   }, [rows, query, filter]);
 
@@ -147,10 +147,10 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 <WalletAvatar color={w.color} address={w.address} size={40} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-[15px] font-semibold">{w.name}</span>
+                    <span className="truncate text-[15px] font-semibold">{walletLabel(w)}</span>
                     {r.risky && <Tag tone="warn">At risk</Tag>}
                   </div>
-                  <div className="num text-xs text-fg-3">{shortAddress(w.address)}</div>
+                  {hasCustomName(w) && <div className="num text-xs text-fg-3">{shortAddress(w.address)}</div>}
                 </div>
               </Link>
               <span className="num hidden text-right text-sm md:block">{r.positions}</span>
@@ -162,19 +162,19 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 </span>
               </div>
               <div className="hidden items-center gap-3 pl-4 md:flex">
-                {owner && <Toggle checked={alerts} onChange={(v) => toggleAlerts(w, v)} label={`Alerts for ${w.name}`} />}
+                {owner && <Toggle checked={alerts} onChange={(v) => toggleAlerts(w, v)} label={`Alerts for ${walletLabel(w)}`} />}
                 <span className={cn("text-[13px]", alerts ? "text-fg-2" : "text-fg-3")}>{alerts ? "On" : "Off"}</span>
               </div>
               <span className="hidden text-[13px] text-fg-2 md:block"><LocalTime ms={w.addedAt} kind="date" year /></span>
               {!owner ? (
-                <Link href={`/wallets/${w.address}`} aria-label={`View ${w.name}`} className="flex justify-end text-fg-3 hover:text-fg">
+                <Link href={`/wallets/${w.address}`} aria-label={`View ${walletLabel(w)}`} className="flex justify-end text-fg-3 hover:text-fg">
                   <ChevronRight className="size-[18px]" />
                 </Link>
               ) : (
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  aria-label={`Edit ${w.name}`}
+                  aria-label={`Edit ${walletLabel(w)}`}
                   onClick={() => setDialog({ kind: "edit", row: r })}
                   className="hidden size-9 items-center justify-center rounded-[10px] bg-muted text-fg-2 hover:text-fg md:inline-flex"
                 >
@@ -182,7 +182,7 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 </button>
                 <button
                   type="button"
-                  aria-label={`Remove ${w.name}`}
+                  aria-label={`Remove ${walletLabel(w)}`}
                   onClick={() => setDialog({ kind: "delete", row: r })}
                   className="hidden size-9 items-center justify-center rounded-[10px] bg-short-soft text-short hover:bg-short-soft/70 md:inline-flex"
                 >
@@ -190,7 +190,7 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 </button>
                 <button
                   type="button"
-                  aria-label={`More actions for ${w.name}`}
+                  aria-label={`More actions for ${walletLabel(w)}`}
                   aria-expanded={menu === w.address}
                   onClick={() => setMenu(menu === w.address ? null : w.address)}
                   className={cn("inline-flex size-8 items-center justify-center rounded-lg text-fg-2 md:hidden", menu === w.address && "bg-muted")}
