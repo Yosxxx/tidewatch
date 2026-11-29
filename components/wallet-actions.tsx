@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
+import { shortAddress } from "@/lib/format";
 import type { Wallet } from "@/lib/types";
 import { buttonClass } from "./ui";
 import { DeleteWalletDialog, WalletFormDialog } from "./wallet-dialogs";
@@ -60,7 +61,9 @@ export function CopyAddress({ address }: { address: string }) {
       className="num group inline-flex max-w-full items-center gap-2 text-left text-[13px] text-fg-3 hover:text-fg md:text-fg-2"
       aria-label="Copy address"
     >
-      <span className="truncate">{address}</span>
+      {/* Full address when there's room; 0x469e9…f58a5 on narrow screens. Copy always copies the full one. */}
+      <span className="hidden truncate md:inline">{address}</span>
+      <span className="md:hidden">{shortAddress(address)}</span>
       {copied ? <Check className="size-3.5 shrink-0 text-long" /> : <Copy className="size-3.5 shrink-0 text-fg-3 group-hover:text-fg-2" />}
     </button>
   );
