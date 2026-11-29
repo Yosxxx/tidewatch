@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/login-form";
 import { authConfigured, getSession } from "@/lib/auth";
-import { MIN_PASSWORD_LENGTH } from "@/lib/password";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Log in", robots: { index: false } };
@@ -17,7 +16,6 @@ export default async function LoginPage() {
       <AuthForm
         mode="login"
         signedIn={session?.username ?? null}
-        minPassword={MIN_PASSWORD_LENGTH}
         problem={authConfigured() ? undefined : "Accounts aren't set up on the server yet: JWT_SECRET is missing."}
       />
     </section>

@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type { PushSubscription } from "web-push";
+import { normalizeUsername, usernameError } from "./rules";
 import { DEFAULT_SETTINGS, MAX_WALLETS, WALLET_COLORS, type Settings, type Wallet, type WalletColor } from "./types";
 
 /**
@@ -209,8 +210,6 @@ export async function removeSubscription(endpoint: string) {
 // member: signed up on the site; greeted by name, otherwise read-only like a visitor.
 export type Role = "owner" | "member";
 export type User = { username: string; passwordHash: string; createdAt: number; role: Role };
-export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const USERNAME_RULE = "Usernames are 3–32 characters: a–z, 0–9, dot, dash or underscore.";
 
 // Users saved before roles existed were all made by the site owner.
 const withRole = (u: Omit<User, "role"> & { role?: Role }): User => ({ ...u, role: u.role ?? "owner" });
@@ -220,14 +219,15 @@ export async function listUsers(): Promise<User[]> {
 }
 
 export async function getUser(username: string): Promise<User | undefined> {
-  const name = username.trim().toLowerCase();
+  const name = normalizeUsername(username);
   return (await listUsers()).find((u) => u.username === name);
 }
 
 /** Creates the user, or replaces the password of an existing one (keeping their role unless one is given). */
 export async function saveUser(username: string, passwordHash: string, role?: Role): Promise<User> {
-  const name = username.trim().toLowerCase();
-  if (!USERNAME_RE.test(name)) throw new StoreError(USERNAME_RULE);
+  const name = normalizeUsername(username);
+  const invalid = usernameError(name);
+  if (invalid) throw new StoreError(invalid);
   const users = await listUsers();
   const existing = users.find((u) => u.username === name);
   const user: User = {
@@ -242,8 +242,9 @@ export async function saveUser(username: string, passwordHash: string, role?: Ro
 
 /** Sign-up: creates a new member; fails if the name is taken. */
 export async function createMember(username: string, passwordHash: string): Promise<User> {
-  const name = username.trim().toLowerCase();
-  if (!USERNAME_RE.test(name)) throw new StoreError(USERNAME_RULE);
+  const name = normalizeUsername(username);
+  const invalid = usernameError(name);
+  if (invalid) throw new StoreError(invalid);
   if (await getUser(name)) throw new StoreError("That username is taken.", 409);
   return saveUser(name, passwordHash, "member");
 }
@@ -255,7 +256,7 @@ export async function setRole(username: string, role: Role): Promise<User> {
 }
 
 export async function removeUser(username: string) {
-  const name = username.trim().toLowerCase();
+  const name = normalizeUsername(username);
   const users = await listUsers();
   const next = users.filter((u) => u.username !== name);
   if (next.length === users.length) throw new StoreError("User not found.", 404);
