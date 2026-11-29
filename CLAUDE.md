@@ -51,7 +51,8 @@ components/               client + server UI (see "UI conventions"); owner.tsx =
 lib/
   hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
   events.ts               fills/orders → WhaleEvent; notification rules; feed text (describe) and push text
-                          (pushMessage: title "🟢 LONG · BTC", body = wallet label + one line; triggers carry tp/sl)
+                          (pushMessage: title "🟢 LONG · BTC" / "🟩 LIMIT LONG · BTC", body = wallet label + one line; triggers
+                          carry tp/sl). Wording avoids bid/ask: limit buy = "limit long", limit sell = "limit short"
   data.ts                 server-only aggregation: getSnapshot(s), getActivity
   store.ts                the only storage layer: JSON docs (wallets, settings, subscriptions, users) in Neon
                           Postgres table `tidewatch_docs` when DATABASE_URL is set, else files in data/
