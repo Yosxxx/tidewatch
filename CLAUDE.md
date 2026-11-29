@@ -200,7 +200,7 @@ iOS needs the PWA installed to the Home Screen (iOS 16.4+).
 ## Working in this repo
 
 - **Git flow:** work on a feature branch, open a PR into `main`, the user merges. `gh` is installed
-  (`C:Program FilesGitHub CLIgh.exe`) but may not be logged in — then give the compare URL
+  (`C:\Program Files\GitHub CLI\gh.exe`) but may not be logged in — then give the compare URL
   `https://github.com/Yosxxx/tidewatch/compare/main...<branch>?expand=1`.
 - **GitGuardian** scans every commit in a PR and flags "Generic Password" on code that puts a string literal next to a
   name containing "password" (a normalize call with a literal form name, a typeof check against a type name,
