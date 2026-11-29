@@ -8,6 +8,7 @@ import type { Settings, Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { EventItem } from "./event-item";
 import { useLocalReady } from "./local-time";
+import { useOwner, useVisitorPrefs } from "./owner";
 import { PushControls } from "./push-controls";
 import { buttonClass, Card, cn, Toggle } from "./ui";
 
@@ -41,6 +42,10 @@ export function AlertsView({
   vapidKey?: string;
 }) {
   const { markAllRead } = useActivity();
+  const owner = useOwner();
+  const { prefs, setPopups, toggleMute } = useVisitorPrefs();
+  /** Whether an event alerts this viewer (owner: their wallet switches; visitor: not muted in this browser). */
+  const alerting = (e: ActivityItem) => (owner ? e.notify : e.notable && !prefs.muted.includes(e.address));
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("all");
   const [wallet, setWallet] = useState("all");
   const [showSmall, setShowSmall] = useState(false);
@@ -57,7 +62,7 @@ export function AlertsView({
   }, [markAllRead]);
 
   const visible = useMemo(
-    () => events.filter((e) => (showSmall || e.notify) && (wallet === "all" || e.address === wallet)),
+    () => events.filter((e) => (showSmall || e.notable) && (wallet === "all" || e.address === wallet)),
     [events, showSmall, wallet],
   );
   const filtered = useMemo(() => visible.filter(TABS.find((t) => t.key === tab)!.match), [visible, tab]);
@@ -66,7 +71,7 @@ export function AlertsView({
     for (const e of filtered) m.set(dayLabel(e.time, local), [...(m.get(dayLabel(e.time, local)) ?? []), e]);
     return [...m.entries()];
   }, [filtered, local]);
-  const newCount = seenBefore === null ? 0 : events.filter((e) => e.notify && e.time > seenBefore).length;
+  const newCount = seenBefore === null ? 0 : events.filter((e) => alerting(e) && e.time > seenBefore).length;
 
   function update(patch: Partial<Settings>) {
     const next = { ...settings, ...patch, notify: { ...settings.notify, ...patch.notify }, channels: { ...settings.channels, ...patch.channels } };
@@ -152,9 +157,9 @@ export function AlertsView({
                       key={e.id}
                       event={e}
                       time="clock"
-                      unread={seenBefore !== null && e.notify && e.time > seenBefore}
+                      unread={seenBefore !== null && alerting(e) && e.time > seenBefore}
                       href={`/wallets/${e.address}`}
-                      className={cn("px-4 py-4 md:px-5", !e.notify && "opacity-60")}
+                      className={cn("px-4 py-4 md:px-5", !e.notable && "opacity-60")}
                     />
                   ))}
                 </div>
@@ -163,7 +168,32 @@ export function AlertsView({
           </Card>
         </div>
 
-        <div className="grid w-full shrink-0 gap-5 md:grid-cols-2 xl:sticky xl:top-6 xl:flex xl:w-[380px] xl:flex-col">
+        <div className="grid w-full shrink-0 items-start gap-5 md:grid-cols-2 xl:sticky xl:top-6 xl:flex xl:w-[380px] xl:flex-col">
+          {!owner ? (
+            <>
+              <SettingsCard title="Your pop-ups" description="Saved only in this browser. They don't change anything for anyone else.">
+                <Row title="Show pop-ups while the site is open" checked={prefs.popups} onChange={setPopups} />
+                <div className="px-6 pb-2 pt-3 text-[13px] font-medium text-fg-3">Wallets</div>
+                {wallets.map((w) => (
+                  <Row
+                    key={w.address}
+                    title={w.name}
+                    sub={`${w.address.slice(0, 6)}…${w.address.slice(-4)}`}
+                    checked={!prefs.muted.includes(w.address)}
+                    onChange={() => toggleMute(w.address)}
+                  />
+                ))}
+                <Row title="Show smaller trades in the feed" checked={showSmall} onChange={setShowSmall} />
+              </SettingsCard>
+              <SettingsCard
+                title="Push notifications"
+                description="Alerts on a closed site are only sent to signed-in users' devices. You'll see pop-ups and this feed whenever the site is open."
+              >
+                <div className="h-2" />
+              </SettingsCard>
+            </>
+          ) : (
+          <>
           <SettingsCard title="Notify me when a whale…">
             <Row title="Opens a position" sub="Starts a new position from zero" checked={settings.notify.opened} onChange={notify("opened")} />
             <Row title="Closes a position" sub="Fully exits, with profit or loss" checked={settings.notify.closed} onChange={notify("closed")} />
@@ -216,6 +246,8 @@ export function AlertsView({
               onChange={(v) => update({ channels: { ...settings.channels, toast: v } })}
             />
           </SettingsCard>
+          </>
+          )}
         </div>
       </div>
     </>

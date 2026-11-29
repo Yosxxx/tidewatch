@@ -7,6 +7,7 @@ import type { ActivityItem } from "@/lib/data";
 import { cooldownKey, ORDER_COOLDOWN_MS } from "@/lib/events";
 import type { Settings } from "@/lib/types";
 import { EventItem } from "./event-item";
+import { currentVisitorPrefs, useOwner, useVisitorPrefs } from "./owner";
 import { cn } from "./ui";
 
 const POLL_MS = 30_000;
@@ -68,6 +69,19 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const [lastSeen, setLastSeen] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastsOn = useRef(true);
+  const owner = useOwner();
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  const { prefs } = useVisitorPrefs();
+
+  /**
+   * Which events alert this viewer. Owner: their own per-wallet alert switches (notify).
+   * Visitors: anything that passes the site's filters (notable), minus wallets they muted in this browser.
+   */
+  const alertsFor = useCallback(
+    (e: ActivityItem, muted: string[]) => (ownerRef.current ? e.notify : e.notable && !muted.includes(e.address)),
+    [],
+  );
 
   const loadSettings = useCallback(async () => {
     try {
@@ -95,7 +109,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     }
     const cooldown = readCooldown();
     const fresh = list
-      .filter((e) => e.notify && !toasted.has(e.id) && Date.now() - e.time < 30 * 60_000)
+      .filter((e) => alertsFor(e, currentVisitorPrefs().muted) && !toasted.has(e.id) && Date.now() - e.time < 30 * 60_000)
       .filter((e) => {
         const key = cooldownKey(e);
         if (!key) return true;
@@ -106,12 +120,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(LS_COOLDOWN, JSON.stringify(cooldown));
     list.forEach((e) => toasted.add(e.id));
     localStorage.setItem(LS_TOASTED, JSON.stringify([...toasted].slice(-500)));
-    if (fresh.length && toastsOn.current) {
+    const popupsOn = ownerRef.current ? toastsOn.current : currentVisitorPrefs().popups;
+    if (fresh.length && popupsOn) {
       setToasts((t) =>
         [...fresh.slice(0, MAX_TOASTS).map((e): Toast => ({ key: e.id, kind: "event", event: e })), ...t].slice(0, MAX_TOASTS),
       );
     }
-  }, []);
+  }, [alertsFor]);
 
   useEffect(() => {
     const stored = Number(localStorage.getItem(LS_LAST_SEEN));
@@ -149,13 +164,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     () => ({
       events,
       loaded,
-      unread: lastSeen ? events.filter((e) => e.notify && e.time > lastSeen).length : 0,
+      unread: lastSeen ? events.filter((e) => alertsFor(e, prefs.muted) && e.time > lastSeen).length : 0,
       lastSeen,
       markAllRead,
       message,
       refresh: poll,
     }),
-    [events, loaded, lastSeen, markAllRead, message, poll],
+    [events, loaded, lastSeen, markAllRead, message, poll, alertsFor, prefs.muted],
   );
 
   return (

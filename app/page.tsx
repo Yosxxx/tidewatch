@@ -4,6 +4,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { CoinIcon } from "@/components/coin-icon";
 import { EventItem } from "@/components/event-item";
 import { buttonClass, Card, cn, SectionHeading, Summary, Tag, WalletAvatar } from "@/components/ui";
+import { isOwner } from "@/lib/auth";
 import { getActivity, getSnapshots } from "@/lib/data";
 import { coinLabel, shortAddress, signedUsd, timeAgo, usd } from "@/lib/format";
 import { RISK_DISTANCE, walletStats } from "@/lib/metrics";
@@ -11,7 +12,7 @@ import { RISK_DISTANCE, walletStats } from "@/lib/metrics";
 export const dynamic = "force-dynamic";
 
 export default async function OverviewPage() {
-  const [snapshots, activity] = await Promise.all([getSnapshots(), getActivity({ limit: 60 })]);
+  const [snapshots, activity, owner] = await Promise.all([getSnapshots(), getActivity({ limit: 60 }), isOwner()]);
   const stats = snapshots.map((s) => ({ s, ...walletStats(s) }));
   const positions = stats.flatMap((x) => x.positions);
   const notional = stats.reduce((a, x) => a + x.notional, 0);
@@ -20,7 +21,7 @@ export default async function OverviewPage() {
   const shortNtl = positions.filter((p) => p.size < 0).reduce((a, p) => a + p.value, 0);
   const shortShare = notional ? shortNtl / notional : 0;
   const bearish = shortShare >= 0.5;
-  const latest = activity.filter((e) => e.notify).slice(0, 4);
+  const latest = activity.filter((e) => e.notable).slice(0, 4);
 
   // Net exposure per asset across every wallet and market
   const exposure = new Map<string, number>();
@@ -84,19 +85,23 @@ export default async function OverviewPage() {
       )}
 
       <SectionHeading title="Wallets" description="Choose a wallet to see its positions and trades.">
-        <div className="hidden md:block">
-          <Link href="/wallets" className={buttonClass("secondary")}>
-            Manage wallets
-          </Link>
-        </div>
+        {owner && (
+          <div className="hidden md:block">
+            <Link href="/wallets" className={buttonClass("secondary")}>
+              Manage wallets
+            </Link>
+          </div>
+        )}
       </SectionHeading>
 
       {n === 0 ? (
         <Card className="px-6 py-14 text-center">
-          <p className="text-fg-2">You&apos;re not following any wallets yet.</p>
-          <Link href="/wallets?add=1" className={cn(buttonClass("primary"), "mt-5")}>
-            <Plus className="size-4" /> Add your first wallet
-          </Link>
+          <p className="text-fg-2">{owner ? "You're not following any wallets yet." : "No wallets are being tracked yet."}</p>
+          {owner && (
+            <Link href="/wallets?add=1" className={cn(buttonClass("primary"), "mt-5")}>
+              <Plus className="size-4" /> Add your first wallet
+            </Link>
+          )}
         </Card>
       ) : (
         <Card className="p-1 md:p-2">

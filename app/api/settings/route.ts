@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireOwner } from "@/lib/auth";
 import { getSettings, saveSettings } from "@/lib/store";
 import { errorResponse } from "@/lib/http";
 
@@ -9,6 +10,8 @@ export async function GET() {
 }
 
 export async function PUT(req: Request) {
+  const denied = await requireOwner();
+  if (denied) return denied;
   try {
     return NextResponse.json(await saveSettings(await req.json()));
   } catch (err) {

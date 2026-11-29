@@ -4,7 +4,7 @@ Track the open futures positions of Hyperliquid wallets, and get notified when a
 **opens**, **closes**, **adds to / trims** a position, or **places limit orders**.
 
 - Live positions on Hyperliquid's main perps market **and builder markets** (e.g. `xyz` stocks)
-- Wallet CRUD: add, rename, recolor, mute and remove wallets
+- Wallet CRUD for signed-in users (username + password); everyone else gets a read-only view
 - Activity feed built from real fills and open orders, grouped into whale-sized events
 - In-app toasts while the site is open, **Web Push** notifications when it's closed (PWA)
 - Dark, shadcn-style neutral UI; responsive mobile website
@@ -13,11 +13,32 @@ Track the open futures positions of Hyperliquid wallets, and get notified when a
 
 ```bash
 npm install
-npm run dev            # http://localhost:3000
+npm run user -- add <username>   # once: create your login (see "Sign-in")
+npm run dev                      # http://localhost:3000
 ```
 
-Wallets, settings and push subscriptions are stored as JSON in `data/` (created on first write;
-it starts with three example whales).
+Without `DATABASE_URL`, wallets, settings, push subscriptions and users are stored as JSON in `data/`
+(created on first write; it starts with three example whales). With `DATABASE_URL` they go to Postgres.
+
+## Sign-in
+
+The site is **public to view** and **editable only when signed in** (username + password):
+
+| | Visitors | Signed in |
+|---|---|---|
+| Overview, wallet pages, charts, activity feed | ✅ | ✅ |
+| Add / edit / remove wallets, alert settings | ❌ | ✅ |
+| Push notifications (Turn on / Send test) | ❌ | ✅ |
+| Pop-ups while the site is open | ✅ their own switch + per-wallet mute, saved in their browser | ✅ |
+
+- **Users:** `npm run user -- add <username>` creates a user or changes their password (asked for, hidden);
+  `npm run user -- remove <username>` and `npm run user -- list`. Users are stored with an scrypt
+  password hash in the same storage as everything else. There is no sign-up page.
+- **Sign in:** "Sign in" in the footer (`/login`). You get a JWT (HS256, signed with `JWT_SECRET`) in an
+  `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production) that lasts 90 days. Changing a password or
+  removing a user signs that user out everywhere. 5 wrong attempts lock that IP out for 15 minutes.
+- **Enforcement is on the server:** every route that changes something returns `401` without a valid
+  session, so hiding the buttons is only cosmetic.
 
 ## Push notifications
 
@@ -25,12 +46,12 @@ Push needs a key pair and the **watcher**, a small always-on process that follow
 over Hyperliquid's WebSocket and sends the notifications.
 
 ```bash
-npm run vapid > .env.local   # once: generates the VAPID keys
+npm run vapid >> .env.local  # once: generates the VAPID keys (">>" appends, keeping the rest)
 npm run dev                  # in one terminal
 npm run watcher              # in another (or: npm run watcher -- --dry to only print alerts)
 ```
 
-Then open **Alerts → Turn on push alerts** in the browser and press **Send test**.
+Then sign in, open **Alerts → Turn on push alerts** and press **Send test**. Push is for signed-in users only.
 
 - **Android / desktop Chrome, Edge, Firefox, Safari (macOS 13+):** works in the browser.
 - **iPhone / iPad (iOS 16.4+):** add the site to the Home Screen first (Share → Add to Home Screen),
@@ -56,10 +77,22 @@ re-post their ladders every minute. Wallets can be muted individually.
 
 ## Deploying
 
-The Next.js app runs anywhere Node runs. The **watcher must run on an always-on host**
-(a VPS, Railway, Fly.io, a home server…) because it keeps WebSocket connections open —
-serverless platforms like Vercel can't do that. Run both on the same machine so they share
-`data/`, or swap `lib/store.ts` for a database (it's the only file that touches storage).
+**Vercel (or any serverless host):**
+
+1. Vercel → your project → **Storage** → create a **Neon** Postgres database and connect it. This adds
+   `DATABASE_URL` to the project. Copy it into your local `.env.local` too.
+2. Locally: `npm run db:import` (optional: copies your `data/*.json` wallets, settings and users into the
+   database), then `npm run user -- add <username>` to create your login in the database.
+3. Add `JWT_SECRET` (from `.env.local`) and the VAPID keys to Vercel's Environment Variables, then redeploy.
+
+The table (`tidewatch_docs`) is created automatically on first use.
+
+**Push:** the **watcher must run on an always-on host** (a VPS, Railway, Fly.io, a home server…) because it
+keeps WebSocket connections open, which serverless platforms can't do. Give it the same `DATABASE_URL`
+and VAPID keys so it reads the same wallets and subscriptions.
+
+**One server instead:** run `npm run build && npm start` plus `npm run watcher` on the same machine;
+without `DATABASE_URL` both share `data/`.
 
 ## Limits
 
@@ -75,7 +108,8 @@ app/                 pages (dashboard, wallets, wallet detail, alerts) and API r
 components/          UI (positions table, dialogs, toasts, push controls…)
 lib/hyperliquid.ts   Hyperliquid info API client
 lib/events.ts        fills/orders → events, notification rules, alert text
-lib/store.ts         JSON-file storage (wallets, settings, push subscriptions)
+lib/store.ts         storage: Neon Postgres (DATABASE_URL) or JSON files in data/
+lib/auth.ts          sign-in: users, JWT session cookie, write-route guard
 lib/push.ts          Web Push sender
 public/sw.js         service worker: shows push notifications
 scripts/watcher.ts   WebSocket watcher that sends push alerts

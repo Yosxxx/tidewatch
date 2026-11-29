@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { shortAddress, signedUsd, usd } from "@/lib/format";
 import { MAX_WALLETS, WALLET_COLORS, type Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { LocalTime } from "./local-time";
+import { useOwner } from "./owner";
 import { buttonClass, Card, cn, Tag, Toggle, WalletAvatar } from "./ui";
 import { DeleteWalletDialog, WalletFormDialog } from "./wallet-dialogs";
 
@@ -26,9 +27,10 @@ type Dialog = { kind: "add" } | { kind: "edit"; row: WalletRow } | { kind: "dele
 export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: boolean }) {
   const router = useRouter();
   const { message } = useActivity();
+  const owner = useOwner(); // visitors get a read-only list; the API refuses their edits anyway
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "risk">("all");
-  const [dialog, setDialog] = useState<Dialog>(openAdd ? { kind: "add" } : null);
+  const [dialog, setDialog] = useState<Dialog>(openAdd && owner ? { kind: "add" } : null);
   const [menu, setMenu] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, boolean>>({});
 
@@ -73,12 +75,16 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
           </p>
           <h1 className="mt-3 text-[34px] font-medium leading-10 tracking-[-0.03em] md:mt-4 md:text-[40px] md:leading-[48px]">Wallets</h1>
           <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-fg-2 md:mt-3 md:text-lg">
-            Add, rename or remove the addresses you follow. Changes apply to the dashboard and alerts right away.
+            {owner
+              ? "Add, rename or remove the addresses you follow. Changes apply to the dashboard and alerts right away."
+              : "The whales this site follows. Choose one to see its positions and trades."}
           </p>
         </div>
-        <button type="button" className={buttonClass("primary")} onClick={() => setDialog({ kind: "add" })} disabled={full}>
-          <Plus className="size-4" /> Add wallet
-        </button>
+        {owner && (
+          <button type="button" className={buttonClass("primary")} onClick={() => setDialog({ kind: "add" })} disabled={full}>
+            <Plus className="size-4" /> Add wallet
+          </button>
+        )}
       </section>
 
       <div className="mb-4 flex flex-col gap-3 md:mb-5 md:flex-row md:items-center md:justify-between">
@@ -156,10 +162,15 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                 </span>
               </div>
               <div className="hidden items-center gap-3 pl-4 md:flex">
-                <Toggle checked={alerts} onChange={(v) => toggleAlerts(w, v)} label={`Alerts for ${w.name}`} />
+                {owner && <Toggle checked={alerts} onChange={(v) => toggleAlerts(w, v)} label={`Alerts for ${w.name}`} />}
                 <span className={cn("text-[13px]", alerts ? "text-fg-2" : "text-fg-3")}>{alerts ? "On" : "Off"}</span>
               </div>
               <span className="hidden text-[13px] text-fg-2 md:block"><LocalTime ms={w.addedAt} kind="date" year /></span>
+              {!owner ? (
+                <Link href={`/wallets/${w.address}`} aria-label={`View ${w.name}`} className="flex justify-end text-fg-3 hover:text-fg">
+                  <ChevronRight className="size-[18px]" />
+                </Link>
+              ) : (
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -187,7 +198,8 @@ export function WalletManager({ rows, openAdd }: { rows: WalletRow[]; openAdd?: 
                   <MoreVertical className="size-4" />
                 </button>
               </div>
-              {menu === w.address && (
+              )}
+              {owner && menu === w.address && (
                 <div className="absolute right-4 top-[62px] z-20 w-52 rounded-[10px] border border-line bg-card p-1 shadow-2xl md:hidden">
                   <Link href={`/wallets/${w.address}`} className="block rounded-md px-2.5 py-2 text-sm hover:bg-muted">View positions</Link>
                   <button type="button" className="block w-full rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(null); setDialog({ kind: "edit", row: r }); }}>
