@@ -1,74 +1,174 @@
 # Tidewatch — Hyperliquid whale tracker
 
-Track the open futures positions of Hyperliquid wallets, and get notified when a whale
+Track the open futures positions of Hyperliquid wallets ("whales"), and get notified when a whale
 **opens**, **closes**, **adds to / trims** a position, or **places limit orders**.
 
 - Live positions on Hyperliquid's main perps market **and builder markets** (e.g. `xyz` stocks)
-- Accounts (sign up / log in): the owner edits wallets; members and visitors get a read-only view
+- A price track per position: entry, mark and liquidation on one bar
 - Activity feed built from real fills and open orders, grouped into whale-sized events
-- In-app toasts while the site is open, **Web Push** notifications when it's closed (PWA)
-- Dark, shadcn-style neutral UI; responsive mobile website
+- Pop-ups while the site is open, **push notifications** on your phone when it's closed (installable web app)
+- Accounts: anyone can sign up; only owners can change the tracked wallets and alert settings
+- Dark, neutral UI; desktop website and phone web app
 
-## Run it
+Not financial advice.
+
+---
+
+## Contents
+
+1. [Run it on your computer](#run-it-on-your-computer)
+2. [Accounts](#accounts)
+3. [Put it online (Vercel + Neon)](#put-it-online-vercel--neon)
+4. [Push notifications](#push-notifications)
+5. [Get alerts on your iPhone](#get-alerts-on-your-iphone)
+6. [What triggers an alert](#what-triggers-an-alert)
+7. [Environment variables](#environment-variables)
+8. [Commands](#commands)
+9. [Troubleshooting](#troubleshooting)
+10. [Limits](#limits)
+11. [Project layout](#project-layout)
+
+---
+
+## Run it on your computer
 
 ```bash
 npm install
-npm run user -- add <username>   # once: create your owner account (see "Accounts")
+npm run user -- add <username>   # once: create your owner account (asks for a password)
 npm run dev                      # http://localhost:3000
 ```
 
-Without `DATABASE_URL`, wallets, settings, push subscriptions and users are stored as JSON in `data/`
-(created on first write; it starts with three example whales). With `DATABASE_URL` they go to Postgres.
+Without `DATABASE_URL`, everything (wallets, settings, push subscriptions, users) is stored as JSON files in `data/`,
+which starts with three example whales. With `DATABASE_URL` set, it all goes to Postgres instead.
+
+---
 
 ## Accounts
 
-The site is **public to view**. Anyone can **sign up** (header → Sign up) with a username and password,
-but only **owners** can change anything:
+The site is **public to view**. Anyone can **sign up** (header → **Sign up**) with a username and password
+(at least 3 characters each, no email needed), but only **owners** can change anything:
 
 | | Visitors | Members (signed up) | Owners |
 |---|---|---|---|
 | Overview, wallet pages, charts, activity feed | ✅ | ✅ | ✅ |
 | "Hello, <name>" in the header | – | ✅ | ✅ |
 | Add / edit / remove wallets, alert settings | ❌ | ❌ | ✅ |
-| Push notifications (Turn on / Send test) | ❌ | ✅ for the wallets they haven't muted | ✅ by the alert settings |
-| Pop-ups while the site is open | ✅ own switch + per-wallet mute, saved in the browser | ✅ same, mutes saved to the account | ✅ |
+| Push notifications on their devices | ❌ | ✅ every alert the feed shows, minus wallets they switched off | ✅ what the alert settings allow |
+| Pop-ups while the site is open | ✅ own switch + per-wallet mute, saved in the browser | ✅ same, wallet switches saved to the account | ✅ |
 
-- **Owners** are made from the terminal: `npm run user -- add <username>` (also changes anyone's password),
-  `npm run user -- promote <username>` turns a member into an owner, `demote` the reverse,
-  `remove` deletes an account, `list` shows everyone with their role.
-- **Sessions:** a JWT (HS256, signed with `JWT_SECRET`) in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in
-  production) that lasts 90 days. Changing a password or removing a user signs them out everywhere.
-  5 wrong passwords lock that IP out for 15 minutes; one IP can create 3 accounts per hour.
-- **Enforcement is on the server:** every route that changes something returns `401` for visitors and
-  `403` for members, so hiding the buttons is only cosmetic.
+Owners are managed from the terminal (on your computer, with `DATABASE_URL` in `.env.local` pointing at the live
+database):
+
+```bash
+npm run user -- add <username>       # create an owner, or change anyone's password
+npm run user -- promote <username>   # turn a signed-up member into an owner
+npm run user -- demote <username>    # turn an owner back into a member
+npm run user -- remove <username>    # delete an account (signs it out everywhere)
+npm run user -- list                 # everyone, with their role
+```
+
+- **Sessions** last 90 days (a signed cookie). Changing a password or removing a user signs them out everywhere.
+- **Protection:** 5 wrong passwords lock that network out for 15 minutes; one network can create 3 accounts per hour.
+- **Enforced on the server:** anything that changes data answers `401` to visitors and `403` to members,
+  so hidden buttons are only cosmetic.
+
+---
+
+## Put it online (Vercel + Neon)
+
+The website runs on **Vercel** (free). Data lives in **Neon** Postgres (free), because Vercel can't keep files.
+
+1. **Import the repo** on [vercel.com](https://vercel.com) (New Project → your GitHub repo). Defaults are fine.
+2. **Database:** Vercel → your project → **Storage** → create a **Neon** database and connect it to the project.
+   In the connect dialog, set the **custom prefix to `DATABASE`** (so the variable is called `DATABASE_URL`, which
+   is what the app reads), and leave "Create database branch" unchecked.
+3. **Copy `DATABASE_URL`** (the pooled one) into your local `.env.local`, then:
+   ```bash
+   npm run db:import                 # optional: copy your local data/*.json into the database
+   npm run user -- add <username>    # create your owner account in the database
+   ```
+   The table is created automatically on first use.
+4. **Add the other variables** in Vercel → Settings → Environment Variables (Production and Preview):
+   `JWT_SECRET`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`
+   (see [Environment variables](#environment-variables) for how to make each one).
+5. **Redeploy** (Deployments → latest → ⋯ → Redeploy). Variables only apply to new deployments.
+6. **Set up the once-a-minute check** for push notifications: see
+   [Option A](#option-a-once-a-minute-check-free-no-server) below.
+
+Every push to `main` deploys automatically. Pull requests get their own preview links.
+
+---
 
 ## Push notifications
 
-Push needs a key pair (`npm run vapid >> .env.local`) and something that checks the whales while the site is closed.
-Pick **one** of these (running both sends every alert twice):
+Push notifications reach your phone even when Tidewatch is closed and the phone is locked. Something has to watch
+the whales while nobody has the site open. There are two ways; **use one, not both**, or every alert arrives twice.
 
-**A. Once a minute on Vercel (free, no server).** Set `CRON_SECRET` (any long random string) on Vercel, then create a
-free job at [cron-job.org](https://cron-job.org) that calls `https://<your-site>/api/cron/check` every minute with the
-header `Authorization: Bearer <CRON_SECRET>`. Alerts arrive about 1–2 minutes after the trade.
-Try it by hand with `npm run poll` (or `npm run poll -- --dry` to only print).
+| | A. Once-a-minute check (recommended) | B. WebSocket watcher |
+|---|---|---|
+| How | A free cron service calls your site every minute; it checks what's new and pushes it | A program stays connected to Hyperliquid and hears trades instantly |
+| Alert delay | ~1–2 minutes after the trade | ~15–60 seconds |
+| Needs | Nothing extra (Vercel + a free cron-job.org account) | An always-on computer or server (Railway, EC2, a home PC…) |
+| Cost | Free | Free on your own PC; ~$5/month on Railway |
 
-**B. The WebSocket watcher (~15–60 s alerts, needs an always-on host).**
+Both send exactly the same alerts to the same devices, using the same settings.
+
+### Option A: once-a-minute check (free, no server)
+
+1. **Make a secret:** any long random string, saved as `CRON_SECRET` in `.env.local` **and** in Vercel's
+   Environment Variables (then redeploy). For example:
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   ```
+2. **Create the job** on [cron-job.org](https://cron-job.org) (free account) → **Create cronjob**:
+   - **URL:** `https://<your-site>/api/cron/check`
+   - **Schedule:** every **1 minute**
+   - **Advanced → Headers → Add:** key `Authorization`, value `Bearer <your CRON_SECRET>`
+     (the word `Bearer`, one space, then the secret)
+   - **Advanced → Requires HTTP authentication: off.** If it's on, it replaces your header and every run fails with 401.
+   - **Request method:** GET
+3. **Save, then check the job's History** after a couple of minutes:
+   - **200** with something like `{"checked":3,"events":0,"alerts":0,…}` means it works.
+   - The first run only records where each whale stands and sends nothing; from the second run on, new trades alert.
+
+Run a check by hand from your computer: `npm run poll` (sends pushes) or `npm run poll -- --dry` (only prints).
+
+### Option B: WebSocket watcher (faster, needs an always-on machine)
 
 ```bash
-npm run watcher              # or: npm run watcher -- --dry to only print alerts
+npm run watcher          # sends pushes; stop it with Ctrl+C
+npm run watcher -- --dry # only prints the alerts it would send
 ```
 
-Then log in (owner or member), open **Alerts → Turn on push alerts** and press **Send test** (it only pings your own devices).
-Owners get what the alert settings allow; members get everything the feed shows except wallets they switched off.
+It needs the same `DATABASE_URL` and VAPID keys as the website. It only connects outward, so it needs no public
+address or open ports. It stops when the machine sleeps or shuts down; nothing is sent while it's off, and missed
+trades are not sent later. To run it 24/7, put it on Railway (start command `npm run watcher`), an EC2 / Oracle Cloud
+/ Google Cloud VM (with `pm2`), or any always-on PC. **Disable the cron job if you use this**, or alerts arrive twice.
 
-- **Android / desktop Chrome, Edge, Firefox, Safari (macOS 13+):** works in the browser.
-- **iPhone / iPad (iOS 16.4+):** add the site to the Home Screen first (Share → Add to Home Screen),
-  open it from there, then turn on alerts. iOS only allows web push for installed web apps.
-- Push requires HTTPS in production (`localhost` is fine for development).
+---
 
-### What triggers an alert
+## Get alerts on your iPhone
 
-Configured on the Alerts page (stored in `data/settings.json`):
+iOS only allows push notifications for web apps added to the Home Screen (iOS 16.4 or later).
+
+1. Open your Tidewatch site in **Safari**.
+2. Tap **Share** → **Add to Home Screen** → **Add**.
+3. Open Tidewatch **from the Home Screen icon** (not from Safari).
+4. **Log in** (any account: owner or member).
+5. Go to **Alerts** → **Turn on push alerts** → **Allow**.
+6. Tap **Send test**. A notification should arrive within seconds. (Send test only reaches your own devices.)
+
+Android, and desktop Chrome / Edge / Firefox / Safari (macOS 13+), work straight from the browser: log in,
+then **Alerts → Turn on push alerts**.
+
+Notifications look like **"Whale 01: Opened BTC short · 25.00 BTC"** with the details underneath. Tapping one opens
+that whale's page. A newer alert for the same wallet and coin replaces the previous one instead of stacking.
+
+---
+
+## What triggers an alert
+
+Owners set this on the **Alerts** page (saved in the database):
 
 | Event | Default |
 | --- | --- |
@@ -78,49 +178,89 @@ Configured on the Alerts page (stored in `data/settings.json`):
 | Places limit orders (incl. reduce-only take-profit ladders) | on |
 | Sets TP / SL trigger orders | off |
 | Minimum size | $250,000 notional |
-| Group bursts | fills within 5 min = one alert |
+| Group bursts | fills within 5 minutes = one alert |
 
-Limit-order alerts have a 30-minute cooldown per wallet + coin + side, because market makers
-re-post their ladders every minute. Wallets can be muted individually.
+- **Owners** get these, for wallets whose alert switch is on.
+- **Members** get every alert that passes these settings, minus the wallets they switched off under **Your alerts**.
+- Limit-order alerts have a **30-minute cooldown** per wallet + coin + side, because market makers re-post their
+  ladders every minute.
 
-## Deploying
+---
 
-**Vercel (or any serverless host):**
+## Environment variables
 
-1. Vercel → your project → **Storage** → create a **Neon** Postgres database and connect it. This adds
-   `DATABASE_URL` to the project. Copy it into your local `.env.local` too.
-2. Locally: `npm run db:import` (optional: copies your `data/*.json` wallets, settings and users into the
-   database), then `npm run user -- add <username>` to create your login in the database.
-3. Add `JWT_SECRET` (from `.env.local`) and the VAPID keys to Vercel's Environment Variables, then redeploy.
+Keep them in `.env.local` (never committed). The website, the watcher and the scripts all read it. On Vercel, add
+the same ones under Settings → Environment Variables.
 
-The table (`tidewatch_docs`) is created automatically on first use.
+| Variable | Needed for | How to make it |
+|---|---|---|
+| `DATABASE_URL` | Storage (required on Vercel) | Neon connection string (Vercel → Storage → Neon, custom prefix `DATABASE`). Leave empty locally to use `data/` files. |
+| `JWT_SECRET` | Logging in | Any random string of 32+ characters. `npm run user -- add` writes one if missing. Changing it signs everyone out. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Push | `npm run vapid >> .env.local` (makes both keys) |
+| `VAPID_PRIVATE_KEY` | Push | (made with the public key; keep it secret) |
+| `VAPID_SUBJECT` | Push | Your site's URL (e.g. `https://your-site.vercel.app`) or a `mailto:` address. Not a placeholder: Apple can reject those. |
+| `CRON_SECRET` | Once-a-minute check | Any long random string; the same value goes in the cron job's `Authorization: Bearer …` header. |
+| `DATA_DIR` | Optional | Use a different folder than `data/` for file storage. |
 
-**Push:** the **watcher must run on an always-on host** (a VPS, Railway, Fly.io, a home server…) because it
-keeps WebSocket connections open, which serverless platforms can't do. Give it the same `DATABASE_URL`
-and VAPID keys so it reads the same wallets and subscriptions.
+---
 
-**One server instead:** run `npm run build && npm start` plus `npm run watcher` on the same machine;
-without `DATABASE_URL` both share `data/`.
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Run the site locally at http://localhost:3000 |
+| `npm run build` / `npm start` | Production build / serve it |
+| `npm run typecheck` | Check the code for type errors |
+| `npm run user -- add \| promote \| demote \| remove <name>`, `list` | Manage accounts (see [Accounts](#accounts)) |
+| `npm run db:import` | Copy local `data/*.json` into the database |
+| `npm run poll` (`-- --dry`) | Run one once-a-minute check by hand |
+| `npm run watcher` (`-- --dry`) | Run the WebSocket watcher |
+| `npm run vapid` | Print a new push key pair |
+| `npm run icons` | Regenerate the app icons |
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| cron-job.org shows **401** | The header doesn't match `CRON_SECRET` on Vercel (check for missing characters or spaces; it's `Bearer <secret>`), or "Requires HTTP authentication" is on: turn it off. |
+| cron-job.org shows **404** | The site running doesn't have `/api/cron/check` yet: merge and deploy the latest `main`. |
+| cron-job.org shows **503** | `CRON_SECRET` or the VAPID keys are missing on Vercel. Add them and redeploy. |
+| No **Turn on push alerts** button | You're not logged in (visitors see a Sign up prompt), or on iPhone you opened the site in Safari instead of from the Home Screen icon. |
+| "Push isn't configured on the server yet" | The VAPID variables are missing on Vercel, or you haven't redeployed since adding them. |
+| Send test works but no whale alerts | Nothing is checking the whales: the cron job is off or failing, or the watcher isn't running. Also check the Alerts settings (minimum size, event types) and, for members, that the wallet isn't switched off. |
+| Every alert arrives twice | Both the cron job and the watcher are running. Stop one. |
+| Can't edit wallets after logging in | Your account is a member. Run `npm run user -- promote <name>`. |
+| Notifications stopped after moving the site to a new address | Push subscriptions belong to one site address. Re-add the app to the Home Screen from the new address and turn push on again. |
+
+---
 
 ## Limits
 
-- Hyperliquid allows live WebSocket updates for **10 wallets per IP**, so the app caps tracking at 10.
-- The REST API allows ~1200 request-weight per minute per IP. Responses are cached
-  (positions 10 s, fills 60 s) and the last good answer is served if a request is rate-limited.
-- Mark price is derived as position value ÷ size.
+- **10 wallets at most.** Hyperliquid allows live WebSocket updates for 10 wallets per IP address.
+- **Rate limit:** Hyperliquid allows ~1,200 request-weight per minute per IP. The site caches responses
+  (positions 10 s, fills 60 s) and shows the last good answer if a request is refused. The once-a-minute check uses
+  roughly 40–60 weight per whale.
+- **Mark price** is derived as position value ÷ size.
+
+---
 
 ## Project layout
 
 ```
-app/                 pages (dashboard, wallets, wallet detail, alerts) and API routes
-components/          UI (positions table, dialogs, toasts, push controls…)
-lib/hyperliquid.ts   Hyperliquid info API client
-lib/events.ts        fills/orders → events, notification rules, alert text
-lib/store.ts         storage: Neon Postgres (DATABASE_URL) or JSON files in data/
-lib/auth.ts          sign-in: users, JWT session cookie, write-route guard
-lib/push.ts          Web Push sender
-public/sw.js         service worker: shows push notifications
-scripts/watcher.ts   WebSocket watcher that sends push alerts
+app/                   pages (overview, wallets, wallet detail, alerts, log in, sign up) and API routes
+app/api/cron/check/    the once-a-minute check (protected by CRON_SECRET)
+components/            UI (positions table, price track, dialogs, toasts, push controls…)
+lib/hyperliquid.ts     Hyperliquid API client
+lib/events.ts          fills/orders → events, alert rules, alert text
+lib/alerts.ts          who gets which alert, cooldowns, sending (shared by the check and the watcher)
+lib/poller.ts          the once-a-minute check
+lib/push.ts            push sender
+lib/store.ts           storage: Neon Postgres (DATABASE_URL) or JSON files in data/
+lib/auth.ts            accounts, login sessions, permission checks
+public/sw.js           service worker: shows push notifications
+scripts/watcher.ts     the WebSocket watcher
+scripts/user.ts        account management and db:import
+scripts/poll.ts        run the once-a-minute check by hand
 ```
-
-Not financial advice.
