@@ -109,12 +109,12 @@ export function PositionChartPanel({ position: p, address, compact }: { position
             </button>
           ))}
         </div>
-        {!compact && (
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-fg-2">
-            <Legend color={C.entry} label={`Entry ${price(p.entryPx)}`} />
-            <Legend color="#a1a1a1" label={`Mark ${price(p.markPx)}`} />
-            <span className="flex items-center gap-1.5"><span className="text-[9px] text-long">▲</span>Whale buys</span>
-            <span className="flex items-center gap-1.5"><span className="text-[9px] text-short">▼</span>Whale sells</span>
+        {(
+          <div className={cn("flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-fg-2", compact && "w-full gap-x-4 text-fg-3")}>
+            {!compact && <Legend color={C.entry} label={`Entry ${price(p.entryPx)}`} />}
+            {!compact && <Legend color="#a1a1a1" label={`Mark ${price(p.markPx)}`} />}
+            <span className="flex items-center gap-1.5"><span className="text-[9px] text-long">▲</span>Biggest buys</span>
+            <span className="flex items-center gap-1.5"><span className="text-[9px] text-short">▼</span>Biggest sells</span>
           </div>
         )}
       </div>
@@ -211,7 +211,7 @@ export function PositionChartSheet({
         aria-modal="true"
         aria-label={`${walletName} ${c} chart`}
         onMouseDown={(e) => e.stopPropagation()}
-        className="no-scrollbar max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] border border-line-subtle bg-card px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2.5"
+        className="no-scrollbar max-h-[92dvh] w-full touch-pan-y overflow-y-auto overscroll-contain rounded-t-[28px] border border-line-subtle bg-card px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2.5"
       >
         <div className="mx-auto mb-4 h-[5px] w-10 rounded-full bg-line" />
         <div className="mb-4 flex items-center gap-3">
@@ -273,7 +273,18 @@ function Chart({
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: stepMs < 86_400_000, secondsVisible: false },
       crosshair: { mode: CrosshairMode.Normal },
+      // Pinch zooms the chart; horizontal drags pan it; vertical swipes are left to the page/sheet to scroll.
+      handleScale: { pinch: true, mouseWheel: true, axisPressedMouseMove: true },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: false, mouseWheel: true, pressedMouseMove: true },
     });
+    // Phones: keep two-finger pinches on the chart instead of zooming the whole page.
+    // (touch-action on the element handles most browsers; iOS Safari also needs its gesture events cancelled.)
+    const stopPageZoom = (e: Event) => e.preventDefault();
+    const stopMultiTouch = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.preventDefault();
+    };
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) el.addEventListener(type, stopPageZoom);
+    el.addEventListener("touchmove", stopMultiTouch, { passive: false });
     const precision = precisionFor(candles[candles.length - 1].close);
     const series = chart.addSeries(CandlestickSeries, {
       upColor: C.long,
@@ -292,26 +303,30 @@ function Chart({
       series.createPriceLine({ price: p.liquidationPx, color: C.liq, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Liq." });
     }
 
-    // One marker per candle per side, worded the way a person would say it.
+    // Simple markers: one per candle for the whale's NET buying or selling, and only the biggest ones,
+    // so busy traders (market makers buy and sell every candle) don't bury the chart. Bigger trade = bigger arrow.
+    // Only the single biggest gets a label, and only on the big desktop chart.
     const c = coinLabel(p.coin);
     const first = candles[0].time;
-    const buckets = new Map<string, { time: number; side: "buy" | "sell"; sz: number }>();
+    const net = new Map<number, number>(); // candle time → signed size (+ bought, − sold)
     for (const f of fills) {
       if (f.time < first) continue;
       const t = Math.floor(f.time / stepMs) * stepMs;
-      const key = `${t}:${f.side}`;
-      const b = buckets.get(key) ?? { time: t, side: f.side, sz: 0 };
-      b.sz += f.sz;
-      buckets.set(key, b);
+      net.set(t, (net.get(t) ?? 0) + (f.side === "buy" ? f.sz : -f.sz));
     }
-    const markers: SeriesMarker<Time>[] = [...buckets.values()]
-      .sort((a, b) => a.time - b.time)
-      .map((b) => ({
-        time: (toLocalWallClock(b.time) / 1000) as UTCTimestamp,
-        position: b.side === "buy" ? "belowBar" : "aboveBar",
-        shape: b.side === "buy" ? "arrowUp" : "arrowDown",
-        color: b.side === "buy" ? C.long : C.short,
-        text: shortLabels ? `${b.side === "buy" ? "B" : "S"} ${fmtSize(b.sz)}` : `${b.side === "buy" ? "Bought" : "Sold"} ${fmtSize(b.sz)} ${c}`,
+    const ranked = [...net].filter(([, v]) => v !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    const biggest = Math.abs(ranked[0]?.[1] ?? 0);
+    const kept = ranked.slice(0, shortLabels ? 6 : 12).filter(([, v]) => Math.abs(v) >= biggest * 0.15);
+    const labeled = new Set(shortLabels ? [] : kept.slice(0, 1).map(([t]) => t));
+    const markers: SeriesMarker<Time>[] = kept
+      .sort((a, b) => a[0] - b[0])
+      .map(([t, v]) => ({
+        time: (toLocalWallClock(t) / 1000) as UTCTimestamp,
+        position: v > 0 ? "belowBar" : "aboveBar",
+        shape: v > 0 ? "arrowUp" : "arrowDown",
+        color: v > 0 ? C.long : C.short,
+        size: 0.7 + 0.8 * Math.sqrt(Math.abs(v) / biggest),
+        text: labeled.has(t) ? `${v > 0 ? "Bought" : "Sold"} ${fmtSize(Math.abs(v))} ${c}` : "",
       }));
     createSeriesMarkers(series, markers);
 
@@ -325,9 +340,13 @@ function Chart({
       },
     });
     chart.timeScale().fitContent();
-    return () => chart.remove();
+    return () => {
+      for (const type of ["gesturestart", "gesturechange", "gestureend"]) el.removeEventListener(type, stopPageZoom);
+      el.removeEventListener("touchmove", stopMultiTouch);
+      chart.remove();
+    };
   }, [candles, fills, p, stepMs, shortLabels]);
 
-  return <div ref={ref} className="absolute inset-0" />;
+  return <div ref={ref} className="absolute inset-0 touch-pan-y" />;
 }
 
