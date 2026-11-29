@@ -9,6 +9,7 @@
  * Run it on any always-on machine: next to the Next.js server (sharing data/), or anywhere with the same DATABASE_URL.
  * Serverless functions can't hold a WebSocket open, so this can't live inside Next.js on Vercel.
  */
+import { walletLabel } from "../lib/format";
 import { existsSync, readFileSync } from "node:fs";
 import { deliverEvents, type Cooldowns } from "../lib/alerts";
 import { fillsToEvents, ordersToEvents } from "../lib/events";
@@ -72,13 +73,13 @@ class WalletStream {
         ws.send(JSON.stringify({ method: "subscribe", subscription: { type, user: this.wallet.address } }));
       }
       this.ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ method: "ping" })), PING_MS);
-      log(`[${this.wallet.name}] connected`);
+      log(`[${walletLabel(this.wallet)}] connected`);
     });
     ws.addEventListener("message", (ev) => this.onMessage(String(ev.data)));
     ws.addEventListener("close", () => {
       clearInterval(this.ping);
       if (this.closed) return;
-      log(`[${this.wallet.name}] disconnected, retrying in ${this.retry / 1000}s`);
+      log(`[${walletLabel(this.wallet)}] disconnected, retrying in ${this.retry / 1000}s`);
       setTimeout(() => this.connect(), this.retry);
       this.retry = Math.min(this.retry * 2, 30_000);
     });
@@ -166,7 +167,7 @@ async function syncWallets() {
     if (!want.has(addr)) {
       s.close();
       streams.delete(addr);
-      log(`[${s.wallet.name}] removed`);
+      log(`[${walletLabel(s.wallet)}] removed`);
     }
   }
   for (const w of wallets) {

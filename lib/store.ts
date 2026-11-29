@@ -102,9 +102,9 @@ export async function getWallet(address: string): Promise<Wallet | undefined> {
   return (await listWallets()).find((w) => w.address === address.toLowerCase());
 }
 
-function cleanName(name: unknown, fallback: string) {
-  const s = typeof name === "string" ? name.trim().slice(0, 40) : "";
-  return s || fallback;
+/** Custom names are optional: "" means "show the short address" (see walletLabel). */
+function cleanName(name: unknown) {
+  return typeof name === "string" ? name.trim().slice(0, 40) : "";
 }
 
 function cleanColor(color: unknown, fallback: WalletColor): WalletColor {
@@ -120,7 +120,7 @@ export async function addWallet(input: { address?: unknown; name?: unknown; colo
   if (wallets.length >= MAX_WALLETS) throw new StoreError(`You can track up to ${MAX_WALLETS} wallets.`, 422);
   const wallet: Wallet = {
     address: lower,
-    name: cleanName(input.name, `Whale ${String(wallets.length + 1).padStart(2, "0")}`),
+    name: cleanName(input.name),
     color: cleanColor(input.color, WALLET_COLORS[wallets.length % WALLET_COLORS.length]),
     alerts: input.alerts === undefined ? true : !!input.alerts,
     addedAt: Date.now(),
@@ -136,7 +136,7 @@ export async function updateWallet(address: string, patch: { name?: unknown; col
   const w = wallets[i];
   const updated: Wallet = {
     ...w,
-    name: patch.name === undefined ? w.name : cleanName(patch.name, w.name),
+    name: patch.name === undefined ? w.name : cleanName(patch.name),
     color: patch.color === undefined ? w.color : cleanColor(patch.color, w.color),
     alerts: patch.alerts === undefined ? w.alerts : !!patch.alerts,
   };

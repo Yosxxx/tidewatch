@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Plus, Trash2, X } from "lucide-react";
-import { shortAddress } from "@/lib/format";
+import { shortAddress, walletLabel } from "@/lib/format";
 import { WALLET_COLORS, type Wallet, type WalletColor } from "@/lib/types";
 import { useActivity } from "./activity";
 import { buttonClass, cn, Toggle, WALLET_BG, WalletAvatar } from "./ui";
@@ -145,7 +145,7 @@ export function WalletFormDialog({
         message("Changes saved");
       } else {
         const w = (await api("/api/wallets", "POST", { address: address.trim(), name, color, alerts })) as Wallet;
-        message(`${w.name} added`);
+        message(`${walletLabel(w)} added`);
       }
       onClose();
       router.refresh();
@@ -186,11 +186,11 @@ export function WalletFormDialog({
             />
           </Field>
         )}
-        <Field label="Name" helper={editing ? undefined : "Optional. Only you see this."}>
+        <Field label="Name" helper="Optional. Leave it empty to show the short address instead.">
           <input
             ref={editing ? first : undefined}
             className={inputClass}
-            placeholder="Whale 04"
+            placeholder={ADDRESS_RE.test((wallet?.address ?? address).trim()) ? shortAddress((wallet?.address ?? address).trim().toLowerCase()) : "0x469e9…f58a5"}
             value={name}
             maxLength={40}
             onChange={(e) => setName(e.target.value)}
@@ -238,7 +238,7 @@ export function DeleteWalletDialog({
     setBusy(true);
     try {
       await api(`/api/wallets/${wallet.address}`, "DELETE");
-      message(`${wallet.name} removed`);
+      message(`${walletLabel(wallet)} removed`);
       onClose();
       onDeleted?.();
       router.refresh();
@@ -250,7 +250,7 @@ export function DeleteWalletDialog({
   }
   return (
     <Modal
-      title={`Stop tracking ${wallet.name}?`}
+      title={`Stop tracking ${walletLabel(wallet)}?`}
       description={`${shortAddress(wallet.address)} will be removed from your dashboard and alerts. Its positions on Hyperliquid aren't affected — you can add it back any time.`}
       onClose={onClose}
       icon={

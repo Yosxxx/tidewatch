@@ -1,3 +1,4 @@
+import { walletLabel } from "./format";
 import "server-only";
 import { getAccount, getOpenOrders, getPerpDexs, getUserFills } from "./hyperliquid";
 import { fillsToEvents, ordersToEvents, shouldNotify } from "./events";
@@ -71,7 +72,7 @@ export async function getActivity(opts: { address?: string; limit?: number } = {
       (await walletEvents(w, windowMs)).map(
         (e): ActivityItem => {
           const notable = shouldNotify(e, settings);
-          return { ...e, walletName: w.name, walletColor: w.color, notable, notify: w.alerts && notable };
+          return { ...e, walletName: walletLabel(w), walletColor: w.color, notable, notify: w.alerts && notable };
         },
       ),
     ),

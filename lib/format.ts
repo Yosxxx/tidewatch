@@ -38,6 +38,16 @@ export function pct(fraction: number, decimals = 1, signed = true): string {
   return (fraction >= 0 ? "+" : MINUS) + v;
 }
 
+/** A wallet's display name: its custom name, or "0x469e9…f58a5" when it has none. */
+export function walletLabel(w: { name?: string; address: string }): string {
+  return w.name?.trim() || shortAddress(w.address);
+}
+
+/** True when the wallet has a custom name (then the address is worth showing underneath it). */
+export function hasCustomName(w: { name?: string }): boolean {
+  return !!w.name?.trim();
+}
+
 /** "0x469e9…f58a5": 0x + first 5 and last 5 characters, for narrow spaces. */
 export function shortAddress(a: string): string {
   return a.slice(0, 7) + "…" + a.slice(-5);
