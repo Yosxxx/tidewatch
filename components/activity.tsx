@@ -4,14 +4,15 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import type { ActivityItem } from "@/lib/data";
-import { cooldownKey, ORDER_COOLDOWN_MS } from "@/lib/events";
+import { cooldownKey, ORDER_COOLDOWN_MS, pushMessage } from "@/lib/events";
+import { timeAgo } from "@/lib/format";
 import type { Settings } from "@/lib/types";
-import { EventItem } from "./event-item";
 import { currentVisitorPrefs, useOwner, useVisitorPrefs } from "./owner";
 import { cn } from "./ui";
 
 const POLL_MS = 30_000;
-const TOAST_MS = 6_000;
+const TOAST_MS = 6_000; // desktop
+const TOAST_MS_PHONE = 4_000; // phones: shorter, so pop-ups don't sit over the page
 const MAX_TOASTS = 3;
 const LS_TOASTED = "tw:toasted";
 const LS_LAST_SEEN = "tw:lastSeen";
@@ -176,11 +177,12 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
+      {/* Pop-ups: top-right like a stream chat, at most MAX_TOASTS (3); newest at the bottom, older ones move up. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 top-[calc(76px+env(safe-area-inset-top))] z-[45] flex flex-col gap-2.5 md:inset-x-auto md:right-6 md:top-20 md:w-[380px]"
+        className="pointer-events-none fixed left-auto right-3 top-[calc(72px+env(safe-area-inset-top))] z-[45] flex w-[min(320px,calc(100vw-24px))] flex-col gap-1.5 md:right-5 md:top-[84px] md:w-[340px]"
       >
-        {toasts.map((t) => (
+        {[...toasts].reverse().map((t) => (
           <ToastCard key={t.key} toast={t} onDismiss={() => dismiss(t.key)} />
         ))}
       </div>
@@ -193,25 +195,41 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (paused) return;
-    const id = setTimeout(onDismiss, TOAST_MS);
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    const id = setTimeout(onDismiss, phone ? TOAST_MS_PHONE : TOAST_MS);
     return () => clearTimeout(id);
   }, [paused, onDismiss]);
 
+  // Compact, chat-like cards: small enough not to cover the page.
   const shell =
-    "pointer-events-auto animate-toast-in rounded-2xl border border-line bg-card p-4 shadow-[0_12px_32px_-6px_rgba(0,0,0,0.6)] transition-colors";
+    "pointer-events-auto flex animate-toast-in items-center gap-2 rounded-xl border border-line bg-card px-3 py-1.5 shadow-[0_8px_24px_-6px_rgba(0,0,0,0.7)] transition-colors md:items-start md:py-2";
+  const close = (
+    <button
+      type="button"
+      aria-label="Dismiss"
+      onClick={(e) => {
+        e.stopPropagation();
+        onDismiss();
+      }}
+      className="-mr-1 shrink-0 rounded-md p-1 text-fg-3 hover:bg-muted hover:text-fg"
+    >
+      <X className="size-3.5" />
+    </button>
+  );
 
   if (toast.kind === "message") {
     const Icon = toast.tone === "ok" ? CheckCircle2 : AlertCircle;
     return (
-      <div className={cn(shell, "flex items-center gap-3")} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
-        <Icon className={cn("size-5 shrink-0", toast.tone === "ok" ? "text-long" : "text-short")} />
-        <span className="flex-1 text-sm font-medium">{toast.text}</span>
-        <button type="button" aria-label="Dismiss" onClick={onDismiss} className="rounded-md p-1 text-fg-3 hover:bg-muted hover:text-fg">
-          <X className="size-3.5" />
-        </button>
+      <div className={cn(shell, "items-center")} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+        <Icon className={cn("size-4 shrink-0", toast.tone === "ok" ? "text-long" : "text-short")} />
+        <span className="flex-1 text-[13px] font-medium">{toast.text}</span>
+        {close}
       </div>
     );
   }
+  const e = toast.event;
+  const { title, body } = pushMessage(e, e.walletName); // same signals as the push notifications
+  const [wallet, line] = body.split("\n");
   return (
     <div
       role="button"
@@ -221,11 +239,24 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       onMouseLeave={() => setPaused(false)}
       onClick={() => {
         onDismiss();
-        router.push(`/wallets/${toast.event.address}`);
+        router.push(`/wallets/${e.address}`);
       }}
-      onKeyDown={(e) => e.key === "Enter" && router.push(`/wallets/${toast.event.address}`)}
+      onKeyDown={(ev) => ev.key === "Enter" && router.push(`/wallets/${e.address}`)}
     >
-      <EventItem event={toast.event} onClose={onDismiss} stacked />
+      <div className="min-w-0 flex-1">
+        {/* Phones: one line (signal · coin · whale). Desktop: plus a second line with the detail. */}
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="min-w-0 truncate text-[13px] font-semibold">
+            {title}
+            <span className="font-normal text-fg-2 md:hidden"> · {wallet}</span>
+          </span>
+          <span className="shrink-0 text-[11px] text-fg-3">{timeAgo(e.time)}</span>
+        </div>
+        <div className="hidden truncate text-xs text-fg-2 md:block">
+          <span className="text-fg">{wallet}</span> · {line}
+        </div>
+      </div>
+      {close}
     </div>
   );
 }
