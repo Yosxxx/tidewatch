@@ -264,3 +264,12 @@ scripts/watcher.ts     the WebSocket watcher
 scripts/user.ts        account management and db:import
 scripts/poll.ts        run the once-a-minute check by hand
 ```
+
+---
+
+## Contributors
+
+- **[Yos](https://github.com/Yosxxx)**: owner, product direction and design decisions
+- **Claude** ([Anthropic](https://www.anthropic.com)), via [Claude Code](https://claude.com/claude-code): pair-programmed
+  most of the code, design and docs. Commits carry a `Co-Authored-By: Claude …` trailer, so GitHub lists Claude as a
+  co-author on each one.

@@ -199,6 +199,9 @@ iOS needs the PWA installed to the Home Screen (iOS 16.4+).
 
 ## Working in this repo
 
+- **Credit Claude:** every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, and every PR
+  description ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)` (`.github/pull_request_template.md`
+  pre-fills it). The README has a Contributors section; keep it current.
 - **Git flow:** work on a feature branch, open a PR into `main`, the user merges. `gh` is installed
   (`C:\Program Files\GitHub CLI\gh.exe`) but may not be logged in — then give the compare URL
   `https://github.com/Yosxxx/tidewatch/compare/main...<branch>?expand=1`.
