@@ -145,6 +145,19 @@ export async function updateWallet(address: string, patch: { name?: unknown; col
   return updated;
 }
 
+/** Save a new order for the wallets (the order the overview, lists and alerts use). Must list each wallet once. */
+export async function reorderWallets(order: unknown): Promise<Wallet[]> {
+  const wallets = await listWallets();
+  const wanted = Array.isArray(order) ? order.map((a) => String(a).toLowerCase()) : [];
+  const byAddr = new Map(wallets.map((w) => [w.address, w]));
+  if (wanted.length !== wallets.length || new Set(wanted).size !== wanted.length || !wanted.every((a) => byAddr.has(a))) {
+    throw new StoreError("The new order must list every tracked wallet exactly once.");
+  }
+  const next = wanted.map((a) => byAddr.get(a)!);
+  await writeDoc("wallets", next);
+  return next;
+}
+
 export async function removeWallet(address: string) {
   const wallets = await listWallets();
   const next = wallets.filter((w) => w.address !== address.toLowerCase());
