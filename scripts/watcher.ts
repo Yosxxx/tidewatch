@@ -10,9 +10,10 @@
  * Serverless functions can't hold a WebSocket open, so this can't live inside Next.js on Vercel.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { cooldownKey, describe, EVENT_LABEL, fillsToEvents, ORDER_COOLDOWN_MS, ordersToEvents, shouldNotify } from "../lib/events";
+import { deliverEvents, type Cooldowns } from "../lib/alerts";
+import { fillsToEvents, ordersToEvents } from "../lib/events";
 import { INFO_URL, WS_URL, type RawFill, type RawOrder } from "../lib/hyperliquid";
-import { pushConfigured, sendPush } from "../lib/push";
+import { pushConfigured } from "../lib/push";
 import { getSettings, listWallets } from "../lib/store";
 import type { Wallet, WhaleEvent } from "../lib/types";
 
@@ -156,7 +157,7 @@ async function restingOrders(user: string, orders: RawOrder[]): Promise<RawOrder
 
 // ---- main loop ----
 const streams = new Map<string, WalletStream>();
-const cooldowns = new Map<string, number>(); // limit-order alerts: one per wallet+coin+side per 30 min
+const cooldowns: Cooldowns = {}; // limit-order alerts: one per wallet+coin+side per 30 min
 
 async function syncWallets() {
   const wallets = await listWallets();
@@ -179,27 +180,11 @@ async function tick() {
   const settings = await getSettings();
   const windowMs = settings.groupWindowSec * 1000;
   for (const s of streams.values()) {
-    for (const e of await s.drain(windowMs)) {
-      const { title, detail } = describe(e);
-      let notify = s.wallet.alerts && settings.channels.push && shouldNotify(e, settings);
-      const key = cooldownKey(e);
-      if (notify && key) {
-        if (Date.now() - (cooldowns.get(key) ?? 0) < ORDER_COOLDOWN_MS) notify = false;
-        else cooldowns.set(key, Date.now());
-      }
-      log(`${notify ? "ALERT" : "skip "} ${s.wallet.name} · ${EVENT_LABEL[e.type]} · ${title} · ${detail}`);
-      if (!notify || DRY) continue;
-      try {
-        const r = await sendPush({
-          title: `${s.wallet.name}: ${title}`,
-          body: detail,
-          tag: `${e.address}:${e.coin}`,
-          url: `/wallets/${e.address}`,
-        });
-        log(`  → pushed to ${r.sent} device(s)${r.failed ? `, ${r.failed} failed` : ""}`);
-      } catch (err) {
-        log("  → push failed:", (err as Error).message);
-      }
+    const events = await s.drain(windowMs);
+    if (!events.length) continue;
+    for (const d of await deliverEvents(s.wallet, events, settings, cooldowns, { dry: DRY })) {
+      log(`${d.alerted ? "ALERT" : "skip "} ${d.wallet} · ${d.event} · ${d.title}`);
+      if (d.alerted && !DRY) log(`  → pushed to ${d.sent} device(s)${d.failed ? `, ${d.failed} failed` : ""}`);
     }
   }
 }
