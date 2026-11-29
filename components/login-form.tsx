@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, LockKeyhole, User } from "lucide-react";
+import { MAX_USERNAME, MIN_PASSWORD, MIN_USERNAME } from "@/lib/rules";
 import { buttonClass, Card, cn } from "./ui";
 
 const fieldClass = "flex h-12 items-center gap-2 rounded-xl border border-line bg-bg px-3.5 focus-within:border-fg-3";
@@ -16,12 +17,10 @@ export async function logOut() {
 export function AuthForm({
   mode,
   signedIn,
-  minPassword,
   problem,
 }: {
   mode: "login" | "signup";
   signedIn: string | null;
-  minPassword: number;
   problem?: string;
 }) {
   const router = useRouter();
@@ -103,12 +102,12 @@ export function AuthForm({
               onChange={(e) => setUsername(signup ? e.target.value.toLowerCase() : e.target.value)}
               className="w-full bg-transparent text-[15px] outline-none"
               required
-              minLength={signup ? 3 : undefined}
-              maxLength={32}
+              minLength={signup ? MIN_USERNAME : undefined}
+              maxLength={MAX_USERNAME}
               disabled={disabled}
             />
           </span>
-          {signup && <span className="text-xs text-fg-3">3–32 characters: a–z, 0–9, dot, dash or underscore.</span>}
+          {signup && <span className="text-xs text-fg-3">At least {MIN_USERNAME} characters.</span>}
         </label>
         <label className="flex flex-col gap-2">
           <span className="text-[13px] font-medium">Password</span>
@@ -123,14 +122,14 @@ export function AuthForm({
               onChange={(e) => setSecret(e.target.value)}
               className="num w-full bg-transparent text-[15px] outline-none"
               required
-              minLength={signup ? minPassword : undefined}
+              minLength={signup ? MIN_PASSWORD : undefined}
               disabled={disabled}
             />
             <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow((s) => !s)} className="text-fg-3 hover:text-fg">
               {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </span>
-          {signup && <span className="text-xs text-fg-3">At least {minPassword} characters.</span>}
+          {signup && <span className="text-xs text-fg-3">At least {MIN_PASSWORD} characters.</span>}
         </label>
         {error && <p className="rounded-lg bg-short-soft px-3 py-2 text-sm text-short">{error}</p>}
         {problem && <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">{problem}</p>}

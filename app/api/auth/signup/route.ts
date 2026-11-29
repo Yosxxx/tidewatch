@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { authConfigured, clientIp, createSessionToken, recordSignup, SESSION_COOKIE, sessionCookieOptions, signupLockedFor } from "@/lib/auth";
-import { hashPassword, MIN_PASSWORD_LENGTH } from "@/lib/password";
+import { hashPassword } from "@/lib/password";
+import { passwordError } from "@/lib/rules";
 import { createMember, StoreError } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +29,8 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
-  if (secret.length < MIN_PASSWORD_LENGTH) {
-    return NextResponse.json({ error: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` }, { status: 400 });
-  }
+  const invalid = passwordError(secret);
+  if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
   try {
     const user = await createMember(username, hashPassword(secret));
     recordSignup(ip);

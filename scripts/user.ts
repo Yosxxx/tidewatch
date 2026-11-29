@@ -31,7 +31,8 @@ for (const file of [ENV_FILE, ".env"]) {
 
 async function main() {
 const store = await import("../lib/store");
-const { hashPassword, MIN_PASSWORD_LENGTH } = await import("../lib/password");
+const { hashPassword } = await import("../lib/password");
+const rules = await import("../lib/rules");
 
 function fail(msg: string): never {
   console.error(msg);
@@ -75,8 +76,9 @@ const where = () => (store.storageKind() === "postgres" ? "the database (DATABAS
 
 if (cmd === "add") {
   if (!arg) fail("Usage: npm run user -- add <username>");
-  const name = arg.trim().toLowerCase();
-  if (!store.USERNAME_RE.test(name)) fail("Usernames are 3–32 characters: a–z, 0–9, dot, dash or underscore.");
+  const name = rules.normalizeUsername(arg);
+  const badName = rules.usernameError(name);
+  if (badName) fail(badName);
   const existed = !!(await store.getUser(name));
   let password: string;
   if (process.argv.includes("--stdin")) password = await readFromStdin();
@@ -84,7 +86,8 @@ if (cmd === "add") {
     password = await askHidden(`Password for ${name}: `);
     if ((await askHidden("Repeat it: ")) !== password) fail("Passwords don't match. Nothing changed.");
   }
-  if (password.length < MIN_PASSWORD_LENGTH) fail(`Use at least ${MIN_PASSWORD_LENGTH} characters. Nothing changed.`);
+  const badPassword = rules.passwordError(password);
+  if (badPassword) fail(`${badPassword} Nothing changed.`);
   await store.saveUser(name, hashPassword(password));
   console.log(`${existed ? "Changed the password for" : "Created"} ${name} in ${where()}.${existed ? " Their other sessions are signed out." : ""}`);
   ensureJwtSecret();
