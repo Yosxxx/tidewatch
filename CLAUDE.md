@@ -1,0 +1,143 @@
+# Tidewatch: Hyperliquid whale tracker
+
+@AGENTS.md
+
+Next.js app that tracks the futures positions of chosen Hyperliquid wallets ("whales") and notifies when they
+open, close or resize a position, or place limit orders. Desktop is a website; on phones it is a PWA
+(installable, Web Push). Dark neutral UI matching the **v2** Figma design.
+
+## Commands
+
+```bash
+npm run dev          # http://localhost:3000
+npm run build        # production build (also type-checks route files)
+npm run typecheck    # tsc --noEmit — run after every change
+npm run watcher      # long-running push sender; `npm run watcher -- --dry` only prints alerts
+npm run vapid        # print a VAPID key pair for .env.local
+npm run icons        # regenerate public/icons/*.png from scripts/gen-icons.mjs
+```
+
+There is no test suite. Verify changes with `npm run typecheck`, `npm run build`, and by loading the pages
+(desktop ≥1024px and phone 375px) against live data.
+
+## Stack
+
+Next.js 16 (App Router, Turbopack) · React 19 · TypeScript 6 · Tailwind CSS v4 (CSS-first `@theme`, no config
+file) · Geist / Geist Mono (`geist` package) · lucide-react icons · lightweight-charts v5 (TradingView, Apache-2.0)
+· web-push v4 (ESM, named exports only: `import { sendNotification, setVapidDetails } from "web-push"`).
+
+## Layout
+
+```
+app/
+  layout.tsx              shell: Nav, <main> (max-w 1184 = 1120 column + 32px padding), footer, InstallPrompt, ScrollThumb
+  page.tsx                Overview: headline, Summary card, latest activity, wallet rows, exposure by asset
+  wallets/page.tsx        Manage wallets (CRUD) → components/wallet-manager.tsx; `?add=1` opens the add dialog
+  wallets/[address]/      Wallet detail: summary, positions (inline chart on desktop, bottom sheet on phones),
+                          builder markets (HIP-3, e.g. xyz), recent activity
+  alerts/page.tsx         Feed + notification settings → components/alerts-view.tsx
+  manifest.ts             PWA manifest
+  api/                    wallets (GET/POST), wallets/[address] (PATCH/DELETE), activity, settings (GET/PUT),
+                          candles, fills, push/subscribe (POST/DELETE), push/test
+components/               client + server UI (see "UI conventions")
+lib/
+  hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
+  events.ts               fills/orders → WhaleEvent; notification rules; human-readable text (describe)
+  data.ts                 server-only aggregation: getSnapshot(s), getActivity
+  store.ts                JSON-file storage in data/ (wallets, settings, push subscriptions) — the only storage layer
+  push.ts                 Web Push sender (VAPID from env)
+  metrics.ts, format.ts, types.ts, http.ts
+public/sw.js              service worker: shows pushes, focuses/opens the app on click
+scripts/watcher.ts        WebSocket watcher → push notifications (run on an always-on host)
+data/                     runtime JSON (git-ignored); seeded with three example whales on first read
+```
+
+## Data flow
+
+- **Positions**: `clearinghouseState` for the main market plus every builder dex (`perpDexs`, e.g. `xyz`).
+  Builder dexes have **separate margin accounts**, so the UI shows them in their own "Builder markets" section and
+  never adds them to the main-market totals on the wallet page (the Overview sums everything).
+  Mark price = `positionValue / |szi|`.
+- **Activity** (`getActivity`): `userFills` (newest 2000) + `frontendOpenOrders` (main + each dex the wallet trades)
+  → `fillsToEvents` / `ordersToEvents` → `ActivityItem` (adds wallet name/colour and `notify` = passes the user's
+  filters). Fills on the same coin and direction within `groupWindowSec` become one event.
+- **Event types**: opened, increased, reduced, closed, flipped, limit, trigger. Classification uses the position
+  before/after the group; `before` is the min (buys) / max (sells) `startPosition`, because many fills share a
+  timestamp and arrive out of order.
+- **In-app toasts**: `ActivityProvider` (components/activity.tsx) polls `/api/activity` every 30s, toasts new
+  events that pass filters, tracks unread via `localStorage` (`tw:lastSeen`, `tw:toasted`, `tw:cooldown`).
+- **Push**: the watcher opens **one WebSocket per wallet** (`orderUpdates` messages don't include the user),
+  buffers fills/orders, flushes after 15s quiet or 60s max, keeps only orders still resting (checked via REST),
+  then sends Web Push to every subscription in `data/subscriptions.json`.
+- **Charts**: `/api/candles` (`candleSnapshot`, ~400 bars) and `/api/fills` (wallet's fills on one coin) feed
+  `components/position-chart.tsx`.
+
+## Hyperliquid API gotchas (learned the hard way)
+
+- Rate limit ≈ 1200 weight/min per IP; `userFills` costs extra weight per item. Everything goes through `info()` in
+  lib/hyperliquid.ts, which caches, de-duplicates in-flight requests and **serves the last good value on errors**
+  (429s happen). Don't bypass it; don't shorten TTLs casually (positions 10s, fills 60s, orders 30s, candles 20–60s).
+- `userFillsByTime` returns the **oldest** 2000 in range — wrong for busy wallets. Use `userFills`.
+- Builder-dex data needs `dex` in the request (`clearinghouseState`, `frontendOpenOrders`). Coins look like `xyz:META`.
+- Full builder-dex scans are cached per wallet for 10 min (`DEX_SCAN_MS` in lib/data.ts).
+- WebSocket user subscriptions are limited to **10 unique users per IP** → `MAX_WALLETS = 10`.
+- Market makers (e.g. Whale 03) re-post limit ladders every minute: limit/trigger alerts have a 30-min cooldown per
+  wallet+coin+side (`ORDER_COOLDOWN_MS`), applied in both the toaster and the watcher.
+- Coin logos: `https://app.hyperliquid.xyz/coins/<coin>.svg` (works for `xyz:` coins). Unknown coins return HTML,
+  so `CoinIcon` falls back to a neutral glyph — never show a letter/ticker as a logo.
+
+## UI conventions (v2 design)
+
+Figma: "Hyperliquid Whale Tracker" file → page **v2 · Redesign** (sections 01 Foundations, 02 Desktop, 03 Phone PWA).
+Tokens live in `app/globals.css` `@theme` and mirror the Figma "Tidewatch v2" variables:
+
+| Tailwind | Value | Figma |
+| --- | --- | --- |
+| `bg-bg` / `bg-card` / `bg-muted` / `bg-hover` | #0A0A0A / #121212 / #191919 / #1E1E1E | bg/page, surface, raised, hover |
+| `border-line-subtle` / `border-line` | #1C1C1C / #262626 | border/subtle, default |
+| `text-fg` / `text-fg-2` / `text-fg-3` | #EDEDED / #A1A1A1 / #6E6E6E | text/primary, secondary, tertiary |
+| `long`, `short`, `warn`, `blue` (links/info), `limit` (violet) + `-soft` backgrounds | | accent/* |
+
+- **Colour only where it means something**: long/short/PnL, liquidation risk (warn), event types. No gradients,
+  no decorative colour. Wallet colours (`w-*`) only for identicons.
+- **Readability**: body 16px, labels 13px sentence case (no uppercase/tracked labels), numbers in `.num`
+  (Geist Mono, tabular). Generous spacing: sections ~88px apart on desktop, 48px on phones.
+- **Hover = neutral background change** (`hover:bg-hover`/`bg-muted`). No scale/translate/rotate effects,
+  no cursor-following effects.
+- Shared pieces in `components/ui.tsx`: `Card`, `Summary` (one card, columns with dividers, 2×2 on phones),
+  `SectionHeading`, `buttonClass(variant, size)` (44px tall), `Toggle` (44×26), `SidePill`, `Tag`,
+  `WalletAvatar` (identicon from address — pass `address`, not a label).
+- `EventItem` is the single event row (overview, wallet page, alerts feed, toasts via `stacked`).
+- Responsive: desktop table rows vs phone cards; desktop inline chart vs phone `PositionChartSheet`.
+  **Don't put `hidden md:inline-flex` on an element whose own classes include `inline-flex`** (e.g. `buttonClass`
+  output, `WalletAvatar`) — the base display wins. Wrap it: `<div className="hidden md:block">…</div>`.
+- Scrollbars: page uses the overlay `ScrollThumb` (native page scrollbar hidden on fine pointers); dialogs use
+  `.no-scrollbar`. `html`/`body` have `overscroll-behavior: none` and a dark background (no white bounce).
+- PWA: header pads `env(safe-area-inset-top)`, footer/sheets pad `env(safe-area-inset-bottom)`;
+  `InstallPrompt` shows iOS "Add to Home Screen" steps or the native `beforeinstallprompt` button.
+
+## Next.js 16 notes
+
+- Route handlers may only export HTTP methods/config — shared helpers go in `lib/` (see `lib/http.ts`).
+- Dynamic route `params` and page `searchParams` are **Promises** (`const { address } = await params`).
+- Pages that read live data use `export const dynamic = "force-dynamic"` plus `<AutoRefresh seconds={30} />`.
+- `lib/data.ts` imports `server-only`; client components may import its **types** only.
+- `next dev` regenerates `AGENTS.md`; leave it.
+
+## Environment
+
+`.env.local` (git-ignored): `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. The watcher reads
+the same file. `DATA_DIR` overrides the `data/` location. Push needs HTTPS in production (localhost is fine);
+iOS needs the PWA installed to the Home Screen (iOS 16.4+).
+
+## Deploying
+
+The web app runs anywhere Node runs. The watcher keeps WebSockets open, so it must run on an always-on host
+(VPS/Railway/Fly), not serverless; run it next to the app so both share `data/`, or replace `lib/store.ts` with a
+database (it is the only file that touches storage).
+
+## Testing tips
+
+- Claude's built-in browser pane can't register service workers; test push in real Chrome
+  (Alerts → Turn on push alerts → Send test).
+- Don't commit `data/` or `.env.local`.

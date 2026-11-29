@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+# Local runtime data: wallets, settings and push subscriptions
+data/
+npm-debug.log*
+.DS_Store
+
+# Local Claude Code settings
+.claude/settings.local.json
+# Keys and certificates
+*.pem

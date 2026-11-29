@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+/* Tidewatch v2 (matches the "Tidewatch v2" variables in Figma): dark neutral, colour only where it means something. */
+@theme {
+  --color-bg: #0a0a0a; /* bg/page */
+  --color-card: #121212; /* bg/surface */
+  --color-muted: #191919; /* bg/raised */
+  --color-hover: #1e1e1e; /* bg/hover */
+  --color-line-subtle: #1c1c1c; /* border/subtle */
+  --color-line: #262626; /* border/default */
+  --color-fg: #ededed; /* text/primary */
+  --color-fg-2: #a1a1a1; /* text/secondary */
+  --color-fg-3: #6e6e6e; /* text/tertiary */
+
+  --color-blue: #93c5fd; /* accent/link */
+  --color-blue-soft: #121e33;
+  --color-long: #4ade80;
+  --color-long-soft: #0f2418;
+  --color-short: #f87171;
+  --color-short-soft: #2a1414;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #2a2109;
+  --color-limit: #c4b5fd; /* accent/violet */
+  --color-limit-soft: #1f1a33;
+  --color-danger: #dc2626;
+
+  /* Wallet identity colors */
+  --color-w-blue: #3b82f6;
+  --color-w-red: #ef4444;
+  --color-w-teal: #14b8a6;
+  --color-w-violet: #8b5cf6;
+  --color-w-green: #22c55e;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --animate-toast-in: toast-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+html {
+  color-scheme: dark;
+  /* Dark behind the page too, so scrolling past the top/bottom never shows a white strip… */
+  background: var(--color-bg);
+  /* …and no rubber-band bounce at the ends of the page. */
+  overscroll-behavior-y: none;
+}
+
+body {
+  overscroll-behavior-y: none;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: #3b82f655;
+}
+
+/* Tailwind v4 dropped pointer cursors on buttons; bring them back for anything clickable. */
+button:not(:disabled),
+[role="button"],
+[role="switch"],
+select,
+summary {
+  cursor: pointer;
+}
+
+/* ---------- Scrollbars: just a thin bar, no arrows, no reserved space ---------- */
+
+/* Page scrollbar: hidden on mouse/trackpad devices; components/scroll-thumb.tsx draws an overlay bar instead. */
+@media (hover: hover) and (pointer: fine) {
+  html {
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Inner scroll areas (wide tables, dialogs): thin thumb, transparent track, no arrow buttons. */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.18);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.32);
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+/* Scrollable but with no visible bar (dialogs: a bar on the rounded edge looks broken). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Firefox has no ::-webkit-scrollbar; its thin style has no arrows either. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.2) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
