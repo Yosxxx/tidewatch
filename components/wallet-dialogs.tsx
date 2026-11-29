@@ -7,6 +7,7 @@ import { shortAddress } from "@/lib/format";
 import { WALLET_COLORS, type Wallet, type WalletColor } from "@/lib/types";
 import { useActivity } from "./activity";
 import { buttonClass, cn, Toggle, WALLET_BG, WalletAvatar } from "./ui";
+import { lockPageScroll } from "./scroll-lock";
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
@@ -30,13 +31,10 @@ export function Modal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  // Freeze the page behind (iOS-safe); separate effect so a new onClose doesn't unlock/relock.
+  useEffect(() => lockPageScroll(), []);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 md:items-center md:p-6" onMouseDown={onClose}>
       <div
