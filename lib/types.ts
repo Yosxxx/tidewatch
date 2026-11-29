@@ -59,6 +59,7 @@ export type WhaleEvent = {
   orders?: number; // count, for limit / trigger events
   fills?: number;
   reduceOnly?: boolean;
+  trigger?: "tp" | "sl"; // trigger orders: take-profit or stop-loss
   time: number; // ms epoch of the latest fill / order in the group
   startTime: number;
 };

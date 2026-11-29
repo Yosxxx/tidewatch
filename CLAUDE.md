@@ -50,7 +50,8 @@ components/               client + server UI (see "UI conventions"); owner.tsx =
                           useUsername + visitor pop-up prefs; price-track.tsx = entry/mark/liquidation bar
 lib/
   hyperliquid.ts          Info API client + in-memory cache (positions, fills, open orders, candles, perp dexes)
-  events.ts               fills/orders → WhaleEvent; notification rules; human-readable text (describe)
+  events.ts               fills/orders → WhaleEvent; notification rules; feed text (describe) and push text
+                          (pushMessage: title "🟢 LONG · BTC", body = wallet label + one line; triggers carry tp/sl)
   data.ts                 server-only aggregation: getSnapshot(s), getActivity
   store.ts                the only storage layer: JSON docs (wallets, settings, subscriptions, users) in Neon
                           Postgres table `tidewatch_docs` when DATABASE_URL is set, else files in data/
