@@ -78,12 +78,18 @@ function groupToEvent(address: string, g: RawFill[]): WhaleEvent {
 }
 
 /** Group resting orders placed together (same coin, side, reduce-only flag) into one event. */
+/** Trigger orders are take-profits or stop-losses; Hyperliquid's orderType says which ("Take Profit Market", "Stop Limit"…). */
+function triggerKind(o: RawOrder): "tp" | "sl" | undefined {
+  if (!o.isTrigger) return undefined;
+  return /take profit/i.test(o.orderType ?? "") ? "tp" : "sl";
+}
+
 export function ordersToEvents(address: string, orders: RawOrder[], windowMs: number): WhaleEvent[] {
   const sorted = [...orders].sort((a, b) => a.timestamp - b.timestamp);
   const open = new Map<string, RawOrder[]>();
   const groups: RawOrder[][] = [];
   for (const o of sorted) {
-    const key = [o.coin, o.side, !!o.reduceOnly, !!o.isTrigger].join("|");
+    const key = [o.coin, o.side, !!o.reduceOnly, !!o.isTrigger, triggerKind(o)].join("|");
     const g = open.get(key);
     if (g && o.timestamp - g[g.length - 1].timestamp <= windowMs) g.push(o);
     else {
@@ -112,6 +118,7 @@ export function ordersToEvents(address: string, orders: RawOrder[], windowMs: nu
         notional,
         orders: g.length,
         reduceOnly: !!first.reduceOnly,
+        trigger: triggerKind(first),
         time: g[g.length - 1].timestamp,
         startTime: first.timestamp,
       };
@@ -193,4 +200,68 @@ export function describe(e: WhaleEvent): { title: string; detail: string } {
         detail: `Trigger ${e.pxLow === e.pxHigh ? price(e.pxLow!) : `${price(e.pxLow!)}–${price(e.pxHigh!)}`}`,
       };
   }
+}
+
+/**
+ * Push notification text: a strong signal first, the whale on its own line, then one plain line.
+ *   title: "🟢 LONG · BTC"
+ *   body:  "Whale 01
+Opened 25 BTC @ $94,180 · $2.35M"
+ * `wallet` is the display name (walletLabel: custom name, or "0x469e9…f58a5").
+ */
+export function pushMessage(e: WhaleEvent, wallet: string): { title: string; body: string } {
+  const c = coinLabel(e.coin);
+  const dex = e.coin.includes(":") ? ` (${e.coin.split(":")[0]})` : "";
+  const coin = c + dex;
+  const sz = `${fmtSize(e.size)} ${c}`;
+  const at = `@ ${price(e.avgPx)}`;
+  const now = e.positionAfter !== undefined ? ` · now ${fmtSize(Math.abs(e.positionAfter))} ${c}` : "";
+  const pnl = e.realizedPnl !== undefined ? `${signedUsd(e.realizedPnl)} ${e.realizedPnl >= 0 ? "profit" : "loss"}` : "";
+  const range = e.pxLow !== undefined && e.pxHigh !== undefined ? (e.pxLow === e.pxHigh ? price(e.pxLow) : `${price(e.pxLow)}–${price(e.pxHigh)}`) : price(e.avgPx);
+  const orders = e.orders ? ` · ${e.orders} order${e.orders === 1 ? "" : "s"}` : "";
+  const side = e.side === "long" ? "🟢 LONG" : "🔴 SHORT";
+  // A trigger or reduce-only order that buys protects a short; one that sells protects a long.
+  const protects = e.side === "buy" ? "short" : "long";
+
+  let title: string;
+  let line: string;
+  switch (e.type) {
+    case "opened":
+      title = side;
+      line = `Opened ${sz} ${at} · ${usd(e.notional)}`;
+      break;
+    case "increased":
+      title = `${side} +`;
+      line = `Added ${sz} ${at}${now}`;
+      break;
+    case "reduced":
+      title = `${side} −`;
+      line = `Trimmed ${sz} ${at}${pnl ? ` · ${pnl}` : ""}${now}`;
+      break;
+    case "closed":
+      title = `${(e.realizedPnl ?? 0) >= 0 ? "✅" : "❌"} CLOSED ${e.side === "long" ? "LONG" : "SHORT"}`;
+      line = pnl ? `${pnl} · ${sz} ${at}` : `${sz} ${at}`;
+      break;
+    case "flipped":
+      title = `🔄 FLIP TO ${e.side === "long" ? "LONG" : "SHORT"}`;
+      line = `${sz} ${at}${pnl ? ` · ${pnl} on the ${e.side === "long" ? "short" : "long"}` : ""}`;
+      break;
+    case "limit":
+      if (e.reduceOnly) {
+        title = "🎯 TP";
+        line = `Take profit on ${sz} at ${range}${orders}`;
+      } else {
+        title = e.side === "buy" ? "🟩 BUY LIMIT" : "🟥 SELL LIMIT";
+        line = `${sz} at ${range}${orders}`;
+      }
+      break;
+    case "trigger": {
+      const what = e.trigger === "tp" ? "Take profit" : "Stop loss";
+      title = e.trigger === "tp" ? "🎯 TP" : "🛑 SL";
+      line = e.size > 0 ? `${what} on ${sz} at ${range}` : `${what} at ${range} on the ${c} ${protects}`;
+      break;
+    }
+  }
+  return { title: `${title} · ${coin}`, body: `${wallet}
+${line}` };
 }

@@ -1,5 +1,5 @@
 import { walletLabel } from "./format";
-import { cooldownKey, describe, EVENT_LABEL, ORDER_COOLDOWN_MS, shouldNotify } from "./events";
+import { cooldownKey, describe, EVENT_LABEL, ORDER_COOLDOWN_MS, pushMessage, shouldNotify } from "./events";
 import { sendPush, wantsAlert } from "./push";
 import { listUsers, type User } from "./store";
 import type { Settings, Wallet, WhaleEvent } from "./types";
@@ -45,7 +45,7 @@ export async function deliverEvents(
       users ??= opts.users ? await opts.users() : new Map((await listUsers()).map((u) => [u.username, u]));
       const who = users;
       const r = await sendPush(
-        { title: `${walletLabel(wallet)}: ${title}`, body: detail, tag: `${e.address}:${e.coin}`, url: `/wallets/${e.address}` },
+        { ...pushMessage(e, walletLabel(wallet)), tag: `${e.address}:${e.coin}`, url: `/wallets/${e.address}` },
         (sub) => wantsAlert(sub, who, { address: e.address, notify, notable }),
       );
       d.sent = r.sent;
