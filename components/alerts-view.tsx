@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ActivityItem } from "@/lib/data";
 import { settingFor } from "@/lib/events";
-import { dayKey, hasCustomName, localDate, localDayKey, localZone, shortAddress, utcDate, walletLabel } from "@/lib/format";
+import { dayKey, hasCustomName, localDate, localDayKey, localZone, utcDate, walletLabel } from "@/lib/format";
+import { ShortAddress, WalletName } from "./address";
 import type { Settings, Wallet } from "@/lib/types";
 import { useActivity } from "./activity";
 import { EventItem } from "./event-item";
@@ -188,8 +189,9 @@ export function AlertsView({
                 {wallets.map((w) => (
                   <Row
                     key={w.address}
-                    title={walletLabel(w)}
-                    sub={hasCustomName(w) ? shortAddress(w.address) : undefined}
+                    title={<WalletName name={w.name} address={w.address} />}
+                    label={walletLabel(w)}
+                    sub={hasCustomName(w) ? <ShortAddress address={w.address} /> : undefined}
                     checked={!prefs.muted.includes(w.address)}
                     onChange={() => toggleMute(w.address)}
                   />
@@ -292,14 +294,27 @@ function SettingsCard({ title, description, children }: { title: string; descrip
   );
 }
 
-function Row({ title, sub, checked, onChange }: { title: string; sub?: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Row({
+  title,
+  sub,
+  label,
+  checked,
+  onChange,
+}: {
+  title: ReactNode;
+  sub?: ReactNode;
+  /** Toggle label for screen readers when the title isn't plain text. */
+  label?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
     <div className="flex items-center gap-4 px-6 py-3">
       <div className="flex flex-1 flex-col gap-0.5">
         <span className="text-sm">{title}</span>
         {sub && <span className="text-xs text-fg-3">{sub}</span>}
       </div>
-      <Toggle checked={checked} onChange={onChange} label={title} />
+      <Toggle checked={checked} onChange={onChange} label={label ?? String(title)} />
     </div>
   );
 }

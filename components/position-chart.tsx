@@ -20,6 +20,7 @@ import type { FillPoint, Position } from "@/lib/types";
 import { CoinIcon } from "./coin-icon";
 import { cn } from "./ui";
 import { lockPageScroll } from "./scroll-lock";
+import { WalletName } from "./address";
 
 const INTERVALS: { key: CandleInterval; label: string; ms: number }[] = [
   { key: "15m", label: "15m", ms: 15 * 60_000 },
@@ -216,7 +217,7 @@ export function PositionChartSheet({
           <CoinIcon coin={p.coin} size={36} />
           <div className="min-w-0 flex-1">
             <div className="text-[17px] font-semibold">
-              {walletName} · {c} {p.size < 0 ? "short" : "long"}
+              <WalletName name={walletName} address={address} /> · {c} {p.size < 0 ? "short" : "long"}
             </div>
             <div className="num text-[13px] text-fg-3">
               {fmtSize(p.size)} {c} · {p.leverage}× {p.marginMode}
