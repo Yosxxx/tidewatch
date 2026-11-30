@@ -187,12 +187,14 @@ export function describe(e: WhaleEvent): { title: string; detail: string } {
     case "flipped":
       return { title: `Flipped ${c} to ${e.side} · ${fmtSize(e.size)} ${c}`, detail: `${avg}${realized}` };
     case "limit": {
-      const what = e.side === "buy" ? "bids" : "asks";
+      // Plain words instead of bid/ask: a limit buy is a "limit long", a limit sell a "limit short".
+      // Reduce-only orders only close a position, so they read as a take profit on it.
+      const n = `${e.orders} order${e.orders === 1 ? "" : "s"}`;
       const title = e.reduceOnly
-        ? `Take-profit ladder on ${c} · ${e.orders} ${what}`
-        : `Placed ${e.orders} ${c} limit ${e.orders === 1 ? (e.side === "buy" ? "bid" : "ask") : what}`;
+        ? `Take profit on the ${c} ${e.side === "buy" ? "short" : "long"} · ${n}`
+        : `Limit ${e.side === "buy" ? "long" : "short"} on ${c} · ${n}`;
       const range = e.pxLow === e.pxHigh ? price(e.pxLow!) : `${price(e.pxLow!)}–${price(e.pxHigh!)}`;
-      return { title, detail: `${fmtSize(e.size)} ${c} · ${range}${e.reduceOnly ? " · reduce-only" : ""}` };
+      return { title, detail: `${fmtSize(e.size)} ${c} · ${range}` };
     }
     case "trigger":
       return {
@@ -251,7 +253,7 @@ export function pushMessage(e: WhaleEvent, wallet: string): { title: string; bod
         title = "🎯 TP";
         line = `Take profit on ${sz} at ${range}${orders}`;
       } else {
-        title = e.side === "buy" ? "🟩 BUY LIMIT" : "🟥 SELL LIMIT";
+        title = e.side === "buy" ? "🟩 LIMIT LONG" : "🟥 LIMIT SHORT";
         line = `${sz} at ${range}${orders}`;
       }
       break;
